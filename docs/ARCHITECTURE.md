@@ -54,6 +54,9 @@ Cova tracks useful source-level information and basic declaration relationships.
 
 ## Integration contracts
 
+- Read generated paths from `cova-outputs.txt` after transpilation. Header-only units omit the source file by default. The CMake helper requests `--fixed-cpp-outputs` for its configure-time source list.
+- Each detail header includes its own unit's forward declarations, including qualified friends. Type dependencies distinguish pointer uses from nested names and by-value fields. A complete definition required by a field takes precedence over a forward declaration.
+
 - Annotation SDK headers are only used when building the **host** processor program.
 - Generated C++ and handwritten C++ are built together; neither has a mandatory dependency on the SDK or `covac` binary at app runtime.
 - Keep a separate code-generation output tree **per target**, so targets don't overwrite each other's generated files.

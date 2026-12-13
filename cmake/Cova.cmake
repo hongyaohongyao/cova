@@ -187,7 +187,7 @@ function(cova_target_sources target)
     file(CONFIGURE OUTPUT "${manifest}" CONTENT "@spec@" @ONLY)
     add_custom_command(OUTPUT "${stamp}"
         BYPRODUCTS ${cpp} ${headers}
-        COMMAND "${tool}" transpile "${root}" -o "${out}" ${options}
+        COMMAND "${tool}" transpile "${root}" -o "${out}" --fixed-cpp-outputs ${options}
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
                 "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" ${ARG_DEPENDS}

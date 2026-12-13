@@ -1318,6 +1318,66 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
+    def test_header_only_units_drop_obsolete_sources(self):
+        self.put("Only.cova", "struct Only { int answer() { return 42; } };")
+        self.generate()
+        source = self.out / "src/Only.cpp"
+        self.assertTrue(source.is_file())
+        self.put("Only.cova", """#define ENABLED 1
+            #if ENABLED
+            struct Only { constexpr int answer() const { return 42; } };
+            #endif
+            #undef ENABLED""")
+        self.put("main.cpp", "#include <Only.hpp>\nint main(){return Only{}.answer()!=42;}")
+        self.generate()
+        self.assertFalse(source.exists())
+        self.assertNotIn("src/Only.cpp", (self.out / "cova-outputs.txt").read_text())
+        self.build_run()
+        self.generate("--fixed-cpp-outputs")
+        self.assertTrue(source.exists())
+
+    def test_private_initialization_requires_source(self):
+        self.put("Init.cova", """@private_scope {
+            namespace { struct Init { Init() {} }; Init init; }
+        }""")
+        self.generate()
+        self.assertIn("Init init", (self.out / "src/Init.cpp").read_text())
+
+    def test_qualified_friend_from_dependency_header(self):
+        self.put("Owner.cova", """namespace demo {
+            namespace fixture { struct Reader; }
+            class Owner { friend struct fixture::Reader; int value = 7; };
+        }""")
+        self.put("Holder.cova", "namespace demo { struct Holder { Owner owner; }; }")
+        self.put("main.cpp", """#include <Holder.hpp>
+            namespace demo::fixture {
+                struct Reader { static int get(const Owner& o) { return o.value; } };
+            }
+            int main() { demo::Holder h; return demo::fixture::Reader::get(h.owner) != 7; }""")
+        self.generate()
+        self.build_run()
+
+    def test_smart_pointer_recursion_keeps_nested_type_dependency(self):
+        self.put("Session.cova", """#include <memory>
+            namespace game {
+                class Worker;
+                struct Session {
+                    struct Assignment { int id = 7; };
+                    std::shared_ptr<Worker> worker;
+                };
+            }""")
+        self.put("Worker.cova", """namespace game {
+            struct Worker { Session::Assignment assignment; };
+        }""")
+        self.put("main.cpp", """#include <Worker.hpp>
+            int main() {
+                game::Session s;
+                s.worker = std::make_shared<game::Worker>();
+                return s.worker->assignment.id != 7;
+            }""")
+        self.generate()
+        self.build_run()
+
     def test_private_nested_definition_and_friend(self):
         self.put("Owner.cova", """namespace n {
             class Owner { friend class Observer;

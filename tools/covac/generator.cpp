@@ -31,7 +31,7 @@ string line_directive(const Decl& d) {
     return "#line " + std::to_string(d.line) + " \"" + filename + "\"\n";
 }
 struct Needs {
-    Set full, fwd;
+    Set full, fwd, optional;
     std::set<size_t> functions;
     void add(const string& k, bool strong) {
         if (strong) {
@@ -122,6 +122,7 @@ string type_text(const Decl& d) {
 class Generator {
     const Project& p;
     std::map<string, Needs> graph;
+    std::map<size_t, Set> declared;
     Set short_types;
     // Header-visible values need the same dependency ordering as types.
     // Keep them out of Project::named so type lookup and SDK metadata
@@ -209,6 +210,26 @@ class Generator {
                           (start > 0 && word(start - 1) == "<");
             if (q == d.key() && (record(d.kind) || d.kind == "enum" || d.kind == "variable"))
                 continue;
+            // A forward declaration suffices for a reference in a signature or
+            // the pointee of a smart pointer. Keep full includes whenever possible:
+            // inline code and implicit destructors may still benefit from them.
+            const bool method_signature = part.kind == "method" && !inline_function &&
+                                          part.header.find_first_of("={") == string::npos;
+            const bool smart = start >= 4 && word(start - 1) == "<" && word(j) == ">" &&
+                               word(start - 3) == "::" && word(start - 4) == "std" &&
+                               (word(start - 2) == "shared_ptr" || word(start - 2) == "weak_ptr" ||
+                                word(start - 2) == "unique_ptr");
+            if (strong && !impl && !brace && record(named(q).kind) &&
+                (smart || (inline_function && pointer) || (method_signature && word(j) != "::"))) {
+                needs.optional.insert(q);
+                strong = false;
+            }
+            if (!impl && !brace && declared.count(d.unit) && declared.at(d.unit).count(q) && record(named(q).kind) &&
+                word(j) != "::" && (pointer || part.kind == "method" || word(start - 1) == "<" ||
+                                    (word(start - 1) == "const" && word(start - 2) == "<"))) {
+                strong = false;
+                needs.optional.erase(q);
+            }
             needs.add(q, strong);
         }
     }
@@ -246,6 +267,8 @@ class Generator {
                d.header.find_first_of("<={") == string::npos;
     }
     void analyze() {
+        for (const auto& d : p.decls)
+            if (d.kind == "forward") declared[d.unit].insert(d.key());
         for (const auto& [key, idx] : symbols) {
             const Decl& d = p.decls[idx];
             auto& n = graph[key];
@@ -272,6 +295,22 @@ class Generator {
             types.insert(n.fwd.begin(), n.fwd.end());
             types.insert(n.full.begin(), n.full.end());
         }
+        // Restore conservative includes unless they would introduce a cycle.
+        // A by-value field or a nested name always wins over a soft use.
+        for (auto& [key, needs] : graph) {
+            for (const auto& target : needs.optional) {
+                if (needs.full.count(target)) continue;
+                Set seen;
+                auto reaches = [&](auto&& self, const string& k) -> bool {
+                    if (k == key) return true;
+                    if (!seen.insert(k).second) return false;
+                    for (const auto& next : graph.at(k).full)
+                        if (self(self, next)) return true;
+                    return false;
+                };
+                if (!reaches(reaches, target)) needs.add(target, true);
+            }
+        }
         Set done, active;
         Strings path;
         std::function<void(const string&)> visit = [&](const string& k) {
@@ -290,7 +329,7 @@ class Generator {
         };
         for (auto& [key, _] : graph) visit(key);
     }
-    void render(size_t u) {
+    void render(size_t u, bool fixed_cpp_outputs) {
         const Unit& unit = p.units[u];
         const auto& indices = by_unit[u];
         if (!unit.includes.empty()) {
@@ -321,6 +360,7 @@ class Generator {
         for (auto i : indices) visit(visit, i);
         string fwd = guard, api, local, bodies, private_code;
         for (const auto& block : unit.implementation_preamble) private_code += block + "\n";
+        bool implementation = private_code.find_first_not_of(" \t\r\n") != string::npos;
         Needs pub, cpp;
         for (auto i : indices) {
             const auto& d = p.decls[i];
@@ -332,6 +372,7 @@ class Generator {
         if (!unit.ordered) for (auto i : order) {
             const auto& d = p.decls[i];
             scan(cpp, d, d, true);
+            implementation = true;
             bodies += namespace_block(d.ns, line_directive(d) + function_text(d, true)) + "\n";
         }
         for (auto i : indices) {
@@ -364,7 +405,7 @@ class Generator {
                 pub.add(d.key(), true);
                 for (auto& key : n.fwd) cpp.add(key, true);
                 string content =
-                    guard + deps(n, u, true) + imports(u) + "\n" + namespace_block(d.ns, type_text(d));
+                    guard + include(unit.rel + ".fwd.hpp") + deps(n, u, true) + imports(u) + "\n" + namespace_block(d.ns, type_text(d));
                 outputs["include/" + detail(d.key())] = content;
             } else if (d.kind == "local") {
                 if (!d.header.empty()) local += namespace_block(d.ns, d.header);
@@ -376,6 +417,7 @@ class Generator {
             auto define = [&](auto&& self, const Decl& x) -> void {
                 for (const auto& m : x.members) self(self, m);
                 if (x.impl.empty()) return;
+                implementation = true;
                 scan(cpp, d, x, true);
                 const bool qualified = x.kind == "function" || x.kind == "method";
                 bodies += namespace_block(qualified ? "" : d.ns, line_directive(x) + function_text(x, true)) + "\n";
@@ -398,7 +440,8 @@ class Generator {
                       imports(u, true) + local + bodies;
         outputs["include/" + unit.rel + ".fwd.hpp"] = fwd;
         outputs["include/" + unit.rel + ".hpp"] = head;
-        outputs["src/" + unit.rel + ".cpp"] = impl;
+        if (implementation || !local.empty() || fixed_cpp_outputs)
+            outputs["src/" + unit.rel + ".cpp"] = std::move(impl);
     }
 
 public:
@@ -419,9 +462,9 @@ public:
             }
         }
     }
-    const auto& build() {
+    const auto& build(bool fixed_cpp_outputs) {
         analyze();
-        for (size_t i = 0; i < p.units.size(); ++i) render(i);
+        for (size_t i = 0; i < p.units.size(); ++i) render(i, fixed_cpp_outputs);
         // Ninja scans dependencies before covac runs. A previously unknown
         // generated header needs a stable byproduct in the consumer depfile.
         if (!p.bundles.empty()) {
@@ -437,6 +480,7 @@ public:
             string code = banner;
             for (const auto& stem : units) {
                 const fs::path file("src/" + stem + ".cpp");
+                if (!outputs.count(file.generic_string())) continue;
                 code += "#include \"" + file.lexically_relative(fs::path(entry).parent_path()).generic_string()
                         + "\"\n";
             }
@@ -459,7 +503,7 @@ void write_changed(const fs::path& dest, const string& data, bool force = false)
 
 void generate(const Project& project, const Options& opt) {
     Generator gen(project);
-    const auto& outputs = gen.build();
+    const auto& outputs = gen.build(opt.fixed_cpp_outputs);
     auto manifest = opt.out / "cova-outputs.txt";
     string listing;
     std::map<string, string> paths;

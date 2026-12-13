@@ -78,6 +78,7 @@ Usage: covac transpile <project, src, or src/cova> -o <output-directory> [option
   Project layout: src/cpp (native), src/cova (business), src/annotation (host).
   src/annotation/**/*.cova: processors and C++ helpers.
   Legacy src/annotation/processors/**/*.cpp: one void process(cova::Context&) per file.
+  --fixed-cpp-outputs    Reserve one source per unit for static build graphs
   --processor-bundles    Also emit compilation entries for legacy .cpp processors
   --named-bundle         Emit a CMake compilation entry for named processor outputs
   --annotation-root DIR  Override the directory of host-only annotation definitions
@@ -137,6 +138,8 @@ int start(int argc, char** argv) {
         };
         if (a == "--allow-annotations")
             opt.allow_annotations = true;
+        else if (a == "--fixed-cpp-outputs")
+            opt.fixed_cpp_outputs = true;
         else if (a == "--processor-bundles")
             opt.processor_bundles = true;
         else if (a == "--named-bundle")

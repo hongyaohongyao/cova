@@ -40,6 +40,7 @@ struct Options {
     fs::path root, out, sdk;
     vector<fs::path> includes, annotation_includes;
     string host = "c++", host_std = "14";
+    bool fixed_cpp_outputs = false;
     bool allow_annotations = false, processor_bundles = false, named_bundle = false;
     fs::path processor_root;
     vector<fs::path> processors;
