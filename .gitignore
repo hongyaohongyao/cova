@@ -1,0 +1,10 @@
+/build*/
+/out/
+/generated/
+/.cache/
+*.o
+*.obj
+*.exe
+*.pdb
+*.user
+__pycache__/

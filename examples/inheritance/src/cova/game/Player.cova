@@ -1,0 +1,11 @@
+namespace game {
+
+using engine::Entity;
+
+@CountBaseProperties
+class Player : public Entity {
+    @Property
+    int level = 1;
+};
+
+}

@@ -1,0 +1,13 @@
+namespace engine {
+
+struct Entity {
+    @Property
+    int id = 0;
+
+    @Property
+    int health = 100;
+
+    int cachedValue = 0;
+};
+
+}

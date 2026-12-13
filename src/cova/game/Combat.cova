@@ -1,0 +1,7 @@
+namespace game {
+
+int totalHealth(const Player& player, const Enemy& enemy) {
+    return player.getHealth() + enemy.health;
+}
+
+}

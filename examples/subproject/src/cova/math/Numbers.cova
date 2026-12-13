@@ -1,0 +1,9 @@
+namespace math {
+class Counter {
+private:
+    @Getter("getValue")
+    int value = 0;
+public:
+    void add(int amount) { value += amount; }
+};
+}

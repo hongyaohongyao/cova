@@ -1,0 +1,27 @@
+#include <Physics.hpp>
+
+namespace game {
+
+class Player {
+private:
+    @Getter("getHealth")
+    int health = 100;
+    Enemy* rival = nullptr;
+
+public:
+    void setRival(Enemy& other) {
+        rival = &other;
+    }
+
+    void bump() {
+        if (rival && Physics::canMove(*this)) {
+            rival->loseHealth(12);
+        }
+    }
+
+    void loseHealth(int points) {
+        health -= points;
+    }
+};
+
+}

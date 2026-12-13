@@ -1,0 +1,15 @@
+namespace math {
+
+struct Counter {
+    int value = 0;
+
+    void increment(int delta = 1) {
+        value += delta;
+    }
+};
+
+int add(int a, int b) {
+    return a + b;
+}
+
+}

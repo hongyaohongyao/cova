@@ -1,0 +1,22 @@
+namespace game {
+
+struct Enemy {
+    int health = 50;
+    Player* rival = nullptr;
+
+    void setRival(Player& other) {
+        rival = &other;
+    }
+
+    void bump() {
+        if (rival && health > 0) {
+            rival->loseHealth(7);
+        }
+    }
+
+    void loseHealth(int points) {
+        health -= points;
+    }
+};
+
+}

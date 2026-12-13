@@ -1,0 +1,8 @@
+namespace game {
+using geometry::Point;
+
+class Player {
+    @Forward
+    geometry::Transform pose;
+};
+}

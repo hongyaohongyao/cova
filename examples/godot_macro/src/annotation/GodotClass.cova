@@ -1,0 +1,11 @@
+#include <annotation.hpp>
+
+struct GodotClassProcessor : cova::Processor {
+    void process(cova::Context& ctx) override {
+        for (const auto& cls : ctx.classes("GodotClass")) {
+            if (cls.bases.size() != 1)
+                ctx.error(cls.qualified + " needs exactly one direct base for this example");
+            ctx.insertCpp(cls.bodyStart(), "GDCLASS(" + cls.name + ", " + cls.bases.front().spelling + ")");
+        }
+    }
+};

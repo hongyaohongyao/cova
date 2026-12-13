@@ -1,0 +1,13 @@
+@AutoUpdate
+class Player {
+    int state = 0;
+
+    @Update(order = 20)
+    void move() { state *= 2; }
+
+    @Update(order = 10)
+    void prepare() { state += 3; }
+
+public:
+    int value() const { return state; }
+};
