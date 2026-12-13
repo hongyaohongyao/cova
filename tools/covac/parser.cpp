@@ -33,6 +33,26 @@ class Parser {
     vector<Token> t;
     vector<Index> end;
     Index count;
+    vector<const Decl*> classes;
+
+    string class_path() const {
+        string path;
+        for (auto* c : classes) path = qualify(path, c->name);
+        return path;
+    }
+
+    // Before the qualified function name, C++ looks up return types in
+    // namespace scope. Parameters and trailing return types already see the class.
+    string return_scope(const string& id) const {
+        string path, matched;
+        for (auto c : classes) {
+            path = qualify(path, c->name);
+            for (const auto& m : c->members)
+                if ((record(m.kind) || m.kind == "alias" || m.kind == "enum") && m.name == id)
+                    matched = path;
+        }
+        return matched.empty() ? string{} : matched + "::";
+    }
     const string& at(Index i) const {
         static const string empty;
         return i < count ? t[i].text : empty;
@@ -435,6 +455,14 @@ class Parser {
             cursor = t[b - 1].end;
         };
         for (Index i = first; i < name; ++i) {
+            if (!owner.empty() && identifier(at(i)) && at(i - 1) != "::" &&
+                !one(at(i - 1), {".", "->"})) {
+                auto prefix = return_scope(at(i));
+                if (!prefix.empty()) {
+                    s += src.substr(cursor, t[i].begin - cursor) + prefix;
+                    cursor = t[i].begin;
+                }
+            }
             if (one(at(i), {"virtual", "static", "explicit"}) && !owner.empty()) {
                 Index last = i + 1;
                 if (at(i) == "explicit" && at(i + 1) == "(") last = end[i + 1];
@@ -443,7 +471,7 @@ class Parser {
             }
         }
         s += src.substr(cursor, t[name].begin - cursor);
-        if (!owner.empty()) s += owner + "::";
+        if (!owner.empty()) s += class_path() + "::";
         cursor = t[name].begin;
         const Index close = end[paren] - 1;
         for (auto [start, stop] : defaults) skip(start, stop);
@@ -451,6 +479,63 @@ class Parser {
             if (one(at(i), {"override", "final"})) skip(i, i + 1);
         s += src.substr(cursor, t[body].begin - cursor);
         return trim(s);
+    }
+
+    // Reparse each declarator with just the common specifiers. Do not copy
+    // the first pointer, reference, array bound or initializer to its siblings.
+    void variables(Decl& group, Index first, Index sep, Index semi, const string& owner) {
+        Index prefix = sep;
+        for (Index j = first; j < sep; j = end[j]) {
+            if (one(at(j), {"=", "{", ":"})) {
+                prefix = j;
+                break;
+            }
+            if (at(j) == "(" && indirection_group(j)) {
+                prefix = j;
+                break;
+            }
+        }
+        if (prefix == sep || at(prefix) != "(") {
+            Strings dimensions;
+            prefix = array_suffix(first, prefix, dimensions);
+            if (prefix <= first + 1 || !identifier(at(prefix - 1)))
+                fail(first, "expected a named variable");
+            --prefix;
+            while (prefix > first) {
+                Index op = prefix;
+                while (op > first && one(at(op - 1), {"const", "volatile"})) --op;
+                if (op == first || !one(at(op - 1), {"*", "&", "&&"})) break;
+                prefix = op - 1;
+            }
+        }
+        if (prefix <= first || at(prefix - 1) == "::")
+            fail(first, "use a type alias for this declarator");
+        const auto common = slice(first, prefix) + " ";
+        group.kind = "group";
+        for (Index start = prefix; start < semi; start = sep + 1) {
+            sep = comma(start, semi);
+            if (start == sep || sep + 1 == semi) fail(start, "missing variable after comma");
+            string code = common + slice(start, sep) + ";";
+            Project scratch;
+            Parser child(scratch, 0, code, file, input);
+            Index pos = 0;
+            Decl item;
+            child.ordinary(item, pos, child.count, owner);
+            if (pos != child.count || !one(item.kind, {"field", "variable", "local"}))
+                fail(start, "declare functions separately");
+            item.ns = group.ns;
+            item.unit = uid;
+            item.file = file;
+            item.line = t[start].line;
+            item.access = group.access;
+            item.attrs = group.attrs;
+            item.source_file_id = source_file_id;
+            item.source_begin = t[first].begin;
+            item.source_end = t[semi].end;
+            for (const auto& token : child.t) item.tokens.push_back(token.text);
+            if (!item.header_count) item.header_count = item.tokens.size();
+            group.members.push_back(std::move(item));
+        }
     }
 
     // Handles ordinary data members, free variables and functions.
@@ -520,7 +605,13 @@ class Parser {
         // processor. Also check prototypes, but not constructor initializers.
         if (body == none && at(first) != "using") {
             auto extra = comma(first, i);
-            if (extra != i) fail(extra, "declare one variable per statement");
+            if (extra != i) {
+                if (paren != none || at(first) == "typedef")
+                    fail(extra, "declare functions and typedefs separately");
+                variables(d, first, extra, i, owner);
+                ++i;
+                return;
+            }
         }
         if (paren != none) {
             Index name = paren - 1;
@@ -611,6 +702,7 @@ class Parser {
     }
 
     void scope(Index i, Index limit, const string& ns, Decl* owner, bool global) {
+        if (owner) classes.push_back(owner);
         string access = owner && owner->kind == "class" ? "private" : "public";
         while (i < limit) {
             if (at(i) == ";") {
@@ -650,8 +742,24 @@ class Parser {
                 continue;
             }
             const Index begin = i;
-            if (record(at(i)) || at(i) == "enum") {
-                if (owner) fail(i, "nested type definitions require native C++ in this version");
+            // Standalone macro invocations have no function declarator. Keep
+            // the following access label outside the invocation (e.g. GDCLASS).
+            if (owner && identifier(at(i)) && at(i + 1) == "(" &&
+                at(i) != owner->name && at(i) != "explicit" &&
+                at(i).find_first_of("abcdefghijklmnopqrstuvwxyz") == string::npos &&
+                (one(at(end[i + 1]), {"public", "private", "protected", ";"}) ||
+                 end[i + 1] == limit)) {
+                d.kind = "macro";
+                i = end[i + 1];
+                if (at(i) == ";") ++i;
+                d.header = slice(begin, i);
+            } else if ((at(i) == "static_assert" && at(i + 1) == "(") ||
+                       (owner && at(i) == "friend" && record(at(i + 1)))) {
+                d.kind = "raw";
+                while (i < limit && at(i) != ";") i = end[i];
+                if (i == limit) fail(begin, "expected ';' after declaration");
+                d.header = slice(begin, ++i);
+            } else if (record(at(i)) || at(i) == "enum") {
                 Index first = i;
                 d.kind = at(i++);
                 if (d.kind == "enum" && record(at(i))) ++i;
@@ -674,6 +782,13 @@ class Parser {
                 }
             } else
                 ordinary(d, i, limit, owner ? owner->name : "");
+            if (classes.size() > 1 && !d.attrs.empty())
+                fail(begin, "nested member annotations are not exposed by the processor SDK");
+            if (d.kind == "group") {
+                auto& target = owner ? owner->members : p.decls;
+                for (auto& item : d.members) target.push_back(std::move(item));
+                continue;
+            }
             if (d.kind == "using" && !d.attrs.empty())
                 fail(begin, "annotations require a type alias; using declarations and directives are not annotatable");
             d.source_begin = t[source_first].begin;
@@ -687,6 +802,7 @@ class Parser {
             else if (input == Input::host || d.kind != "using")
                 p.decls.push_back(std::move(d));
         }
+        if (owner) classes.pop_back();
     }
 
 public:

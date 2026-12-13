@@ -57,6 +57,14 @@ class Integration(DerivedCases, unittest.TestCase):
         if MS_DRIVER:
             args = ["/nologo", "/EHsc", f"/std:c++{max(14, standard)}", "/Fe:" + str(exe)]
             args += ["/I" + str(d) for d in includes]
+            # cl otherwise overwrites e.g. Data.obj with view/Data.obj.
+            if len({f.stem.lower() for f in files}) != len(files):
+                objects = []
+                for i, source in enumerate(files):
+                    obj = self.tmp / f"unit_{i}.obj"
+                    self.command([CXX, *args, "/c", "/Fo" + str(obj), source])
+                    objects.append(obj)
+                files = objects
         else:
             args = [f"-std=c++{standard}", "-o", exe, *["-I" + str(d) for d in includes]]
             if standard == 11:
@@ -1305,6 +1313,68 @@ struct Verify : cova::Processor {
     def test_unsupported_template_definition(self):
         self.put("Box.cova", "template<class T> struct Box { T value; };")
         self.generate(error="template")
+
+    def test_nested_class_struct_enum_and_qualified_return(self):
+        self.put("Book.cova", """namespace ui {
+            class Book {
+                using Index = unsigned;
+            public:
+                Entry* selected = nullptr;
+                enum class Page : int { first, last };
+                struct Entry {
+                    class Data { public: int value() const { return 3; } };
+                    Data read() const { return {}; }
+                    Page page() const { return Page::last; }
+                };
+                Entry entry() const { return {}; }
+                static Index size() { return 3; }
+            };
+        }""")
+        self.put("main.cpp", """#include <Book.hpp>
+            int main() {
+                auto e = ui::Book{}.entry();
+                return e.read().value() != ui::Book::size() || e.page() != ui::Book::Page::last;
+            }""")
+        self.generate()
+        self.build_run()
+
+    def test_standalone_macro_and_access_label(self):
+        self.put("Native.hpp", "#define GDCLASS(T, B) private: int id = 42;\n")
+        self.put("Node.cova", """#include "Native.hpp"
+            struct Node { GDCLASS(Node, Base) public: int run() const { return id; } };
+            static_assert(sizeof(Node) >= sizeof(int), "layout");
+        """)
+        self.put("main.cpp", "#include <Node.hpp>\nint main(){return Node{}.run()!=42;}")
+        self.generate()
+        self.build_run()
+
+    def test_enum_and_global_dependency_graph(self):
+        self.put("Types.cova", """
+            struct A { inline int size() const { return m::n; } };
+            namespace m { inline constexpr int n = config::base + 1; }
+            enum class Mode : int { one = m::n, two };
+            inline Mode next() { return Mode::two; }
+        """)
+        self.put("Base.cova", "namespace config { constexpr int base = 2; }")
+        self.put("main.cpp", """#include <Types.hpp>
+            int main() { return int(next()) != 4 || A{}.size() != 3; }""")
+        self.generate()
+        self.build_run()
+        self.put("Cycle.cova", "constexpr int x = y; constexpr int y = x;")
+        self.generate(error="cycle")
+
+    def test_implementation_global_initialization_order(self):
+        self.put("Globals.cova", """
+            int value = initial + 1;
+            static int first = second + 1;
+            static int second = initial;
+            int check() { return first; }
+            int seed() { return 41; }
+            int initial = seed();
+        """)
+        self.put("main.cpp", "#include <Globals.hpp>\nint main() { return value != 42 || check() != 42; }")
+        self.generate()
+        self.build_run()
 
     def test_unsupported_conditionals(self):
         self.put("Option.cova", "#if VERSION\nstruct Variant {};\n#endif\n")

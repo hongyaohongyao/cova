@@ -60,3 +60,10 @@ Cova tracks useful source-level information and basic declaration relationships.
 - Use a pinned Git submodule commit in downstream projects for reproducible builds.
 
 See [the subproject example](../examples/subproject/README.md) and [contribution guide](../CONTRIBUTING.md) for practical commands.
+
+## Declaration and definition ordering
+
+- A comma-separated data declaration creates a declaration per name. The shared type is reused but each pointer, array suffix and initializer belongs to its own declarator. Annotations apply to each name. For example, `int *p, n;` declares one pointer and one integer.
+- Nested classes and structs get forward declarations at their original access level. Keep nested definitions before by-value uses. Write methods in the class. Out-of-line definitions retain the namespace block and qualify the owner chain and any nested return type that precedes the function name. Parameters already see the owner scope. Nested annotations are not yet a separate processor API.
+- Public variables and types share a dependency graph. A declaration's own name (for example `Mode` in `enum class Mode`) is not a prerequisite. Initializers and enum values can require constants from other units. For implementation definitions, covac orders direct references between variables within one translation unit, including file-local variables. This cannot guarantee dynamic initialization order between translation units or infer reads hidden behind calls. Use constexpr where possible.
+- Put declarations controlled by preprocessor conditions in a native header and include it at file scope. Conditions affecting layout, aliases, signatures and inline definitions must be visible to all consumers. Match guards on out-of-line definitions. Implementation-only conditions belong in native C++ sources. covac does not evaluate arbitrary conditional branches or propagate macro state between generated files.

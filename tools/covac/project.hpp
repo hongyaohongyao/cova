@@ -130,7 +130,11 @@ struct Project {
     std::set<string> namespaces;
     void index_types(size_t first, Input input);
     string import_target(const Import& u) const;
-    string lookup_type(const string& id, const Decl& scope) const;
+    string lookup_symbol(const string& id, const Decl& scope,
+                         const std::map<string, size_t>& symbols) const;
+    string lookup_type(const string& id, const Decl& scope) const {
+        return lookup_symbol(id, scope, named);
+    }
     void resolve_types();
 };
 inline string parent_scope(const string& ns) {

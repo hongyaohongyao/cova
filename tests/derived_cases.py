@@ -761,11 +761,25 @@ class DerivedCases:
         self.build_run(standard=20)
 
     def test_multiple_declarators_never_hide_fields(self):
-        for declaration in ("int x, y;", "int x = 1, y = 2;", "int x{1}, y{2};",
-                            "int (*x)(int), (*y)(int);", "bool x = 1 < 2, y = true;"):
-            with self.subTest(declaration=declaration):
-                self.put("Bad.cova", "struct Data { " + declaration + " };")
-                self.generate(error="one variable per statement")
+        self.put("Data.cova", """
+            struct Data {
+                int x, y;
+                int a = 1, b = 2;
+                int c{1}, d{2};
+                int (*f)(int), (*g)(int);
+                bool u = 1 < 2, v = true;
+                int *ptr = nullptr, value = 3, array[2] = {4,5};
+            };
+            int counter = 1, other = 2;
+        """)
+        self.put("main.cpp", """#include <Data.hpp>
+            int main() {
+                Data d{};
+                return d.a+d.b+d.c+d.d != 6 || d.ptr || d.value != 3 ||
+                       d.array[1] != 5 || !d.u || !d.v || counter+other != 3;
+            }""")
+        self.generate()
+        self.build_run()
         self.put("Bad.cova", "struct Data { int (*factory())(int); };")
         self.generate(error="nested declarator")
 

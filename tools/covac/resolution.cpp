@@ -38,16 +38,17 @@ string Project::import_target(const Import& u) const {
     return u.target;
 }
 
-string Project::lookup_type(const string& id, const Decl& scope) const {
+string Project::lookup_symbol(const string& id, const Decl& scope,
+                              const std::map<string, size_t>& symbols) const {
     if (id.empty()) return {};
-    if (id.starts_with("::")) return named.count(id.substr(2)) ? id.substr(2) : "";
+    if (id.starts_with("::")) return symbols.count(id.substr(2)) ? id.substr(2) : "";
     const auto& imports = units.at(scope.unit).imports;
     const auto sep = id.find("::");
     const auto first = id.substr(0, sep);
     for (auto ns = scope.ns;; ns = parent_scope(ns)) {
         std::set<string> candidates;
         const auto key = qualify(ns, id);
-        if (named.count(key)) candidates.insert(key);
+        if (symbols.count(key)) candidates.insert(key);
         bool explicit_import = false;
         for (const auto& u : imports) {
             if (u.ns != ns || u.wildcard || !u.target.ends_with("::" + id)) continue;
@@ -65,7 +66,7 @@ string Project::lookup_type(const string& id, const Decl& scope) const {
                 while (!inside(target, common)) common = parent_scope(common);
                 if (common != ns) continue;
                 auto q = qualify(target, id);
-                if (named.count(q)) candidates.insert(q);
+                if (symbols.count(q)) candidates.insert(q);
             }
         }
         if (candidates.size() > 1) {
@@ -75,7 +76,7 @@ string Project::lookup_type(const string& id, const Decl& scope) const {
         }
         if (!candidates.empty()) {
             const auto& q = *candidates.begin();
-            return named.count(q) ? q : "";
+            return symbols.count(q) ? q : "";
         }
         if (ns.empty() || (sep != string::npos && namespaces.count(qualify(ns, first)))) break;
     }
@@ -108,7 +109,7 @@ void Project::resolve_types() {
         // namespace. Keep its written form without linking to that record.
         std::set<string> local_aliases;
         for (const auto& m : d.members)
-            if (m.kind == "alias") local_aliases.insert(m.name);
+            if (m.kind == "alias" || record(m.kind) || m.kind == "enum") local_aliases.insert(m.name);
         auto resolve_node = [&](Decl& node) {
             auto bind = [&](TypeSpec& type) {
                 if (local_aliases.count(type.id)) {
