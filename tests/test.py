@@ -1341,6 +1341,39 @@ struct Verify : cova::Processor {
         self.assertIn("red::use()", cpp)
         self.build_run()
 
+    def test_private_helpers_and_anonymous_namespaces(self):
+        for unit, value in [("First", 3), ("Second", 7)]:
+            self.put(unit + ".cova", """@private_macros(
+                #define SCALE(x) ((x) * 2)
+            )
+            namespace app {
+                namespace { int hidden() { return SCALE(NUM); } }
+                @private {
+                    using Alias = int;
+                    static Alias helper() { return hidden(); }
+                }
+                int UNIT() { return helper(); }
+            }
+            @private_macros(
+                #undef SCALE
+            )
+            """.replace("NUM", str(value)).replace("UNIT", unit))
+        self.put("main.cpp", """#include <First.hpp>
+            #include <Second.hpp>
+            #ifdef SCALE
+            #error leaked private macro
+            #endif
+            int main() { return app::First() != 6 || app::Second() != 14; }
+        """)
+        self.generate()
+        for header in (self.out / "include").rglob("*.hpp"):
+            self.assertNotRegex(header.read_text(), "hidden|Alias|helper|SCALE")
+        self.build_run()
+
+    def test_private_block_rejects_class_scope(self):
+        self.put("Bad.cova", "struct A { @private { int hidden; } };")
+        self.generate(error="file or namespace scope")
+
     def test_macro_block_visibility(self):
         self.put("Secret.hpp", "#define HIDDEN_VALUE 42\n")
         self.put("Demo.cova", """@public_macros(

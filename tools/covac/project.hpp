@@ -109,7 +109,7 @@ struct Unit {
     string rel; // Relative source path without .cova
     Strings includes;
     vector<Import> imports;
-    Strings private_includes;
+    Strings implementation_preamble;
     bool ordered = false;
 };
 struct HostRegistry {

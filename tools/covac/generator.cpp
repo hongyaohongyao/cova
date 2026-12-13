@@ -320,7 +320,7 @@ class Generator {
         };
         for (auto i : indices) visit(visit, i);
         string fwd = guard, api, local, bodies, private_code;
-        for (const auto& block : unit.private_includes) private_code += block + "\n";
+        for (const auto& block : unit.implementation_preamble) private_code += block + "\n";
         Needs pub, cpp;
         for (auto i : indices) {
             const auto& d = p.decls[i];

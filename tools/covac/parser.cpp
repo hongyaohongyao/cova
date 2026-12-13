@@ -756,10 +756,25 @@ class Parser {
                 ++i;
                 continue;
             }
+            // Keep implementation-only C++ in the same ordered stream as
+            // private directives. Never publish its names in the project index.
+            const bool private_block = at(i) == "@" && at(i + 1) == "private" && at(i + 2) == "{";
+            const bool anonymous = at(i) == "namespace" && at(i + 1) == "{";
+            if (private_block || anonymous) {
+                if (owner || input == Input::host)
+                    fail(i, "implementation blocks require file or namespace scope");
+                const Index open = i + (anonymous ? 1 : 2);
+                const Index close = end[open] - 1;
+                auto code = anonymous ? slice(i, close + 1)
+                                      : src.substr(t[open].end, t[close].begin - t[open].end);
+                p.units[uid].implementation_preamble.push_back(namespace_block(ns, code));
+                i = close + 1;
+                continue;
+            }
             if (at(i) == "@" && one(at(i+1), {"private_macros", "public_macros"})) {
                 if (!global || at(i+2) != "(") fail(i, "macro blocks require file scope and parentheses");
                 auto& unit = p.units[uid];
-                auto& dest = at(i+1) == "private_macros" ? unit.private_includes : unit.includes;
+                auto& dest = at(i+1) == "private_macros" ? unit.implementation_preamble : unit.includes;
                 const auto open = i+2, close = end[open]-1;
                 int depth = 0;
                 for (Index j = open+1; j < close; j = end[j]) {
