@@ -24,6 +24,21 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 
 ## Dependencies · 依赖和顺序
 
+| 依赖类型或写法 | covac 的处理方式 | 源码中需要写什么 |
+| --- | --- | --- |
+| Cova 类、结构体 | 自动解析类型依赖，按值字段和基类需要完整定义 | 直接使用类型名 |
+| Cova 枚举 | 自动引入枚举定义 | 按作用域引用，如 `State::ready` |
+| Cova 类型别名 | 自动引入别名声明及其依赖 | 直接使用别名 |
+| Cova 函数调用 | 自动引入所需声明 | 同名函数用命名空间限定 |
+| 类或结构体的指针、引用 | 自动选择前置声明或完整定义 | 通常无需手写前置声明 |
+| 同文件全局变量、常量 | 自动分析依赖并排序 | 直接引用，避免循环初始化 |
+| 跨文件全局变量、常量 | 按显式导入建立依赖，即使在同一命名空间也适用 | 写 `using config::limit;`，或手动 `#include <config.hpp>` 后使用 `config::limit` |
+| 标准库、第三方库 | 保留手写的头文件引用 | 显式 `#include` 对应的原生头文件 |
+| 普通命名空间作用域的 `using` | 写入公开头文件 | 公开接口需要该名称时使用 |
+| `@private_scope` 内的 `using` | 只写入当前实现文件 | 仅实现需要该名称时使用 |
+| `using namespace config;` | 参与名称查找，不自动引入跨文件变量或常量 | 需要某个值时仍须单独导入或包含头文件 |
+| 模板实现 | 保留在头文件中 | 确保模板所需的声明在头文件中可见 |
+
 - [Owner](generated.md#owner) ↔ [Pet](generated.md#pet) uses pointers in both directions. covac supplies forward declarations. Dereferencing `pet` in the method body requires its definition in the implementation. Two objects cannot contain each other by value.
 - [Rules](generated.md#rules) defines `limit` before `base`. Follow the includes from the header for `limit` to the declaration of `base`. A cyclic initializer still has no valid order. Friendship lets `Inspector` read the private value. It does not make the field public.
 - [Types](generated.md#types) combines `struct alignas(8) Record`, nested `Data`, scoped `State`, and a class template with a multi-variable declaration. The native test checks alignment and reads the nested values. Both Types and Pet are header-only. The test checks that neither emits a CPP.
