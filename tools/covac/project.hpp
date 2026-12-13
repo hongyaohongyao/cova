@@ -105,11 +105,13 @@ struct Decl {
 struct Import {
     string ns, code, target;
     bool wildcard;
+    size_t before = string::npos; // Next declaration in the original unit.
 };
 struct Unit {
     string rel; // Relative source path without .cova
     Strings includes;
     vector<Import> imports;
+    vector<Import> private_imports;
     Strings implementation_preamble;
     bool ordered = false;
 };

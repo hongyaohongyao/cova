@@ -233,20 +233,29 @@ class Generator {
             needs.add(q, strong);
         }
     }
-    void use_imports(const Decl& d, Needs& needs) const {
-        for (auto& u : p.units[d.unit].imports) {
-            string target = p.import_target(u);
-            if (!u.wildcard && symbols.count(target) && target != d.key())
-                needs.add(target, !record(named(target).kind));
-        }
+    void import_deps(const Import& imp, size_t unit, Needs& needs, const string& self = {}) const {
+        if (imp.wildcard) return; // Individual uses are resolved by scan().
+        const auto target = p.import_target(imp);
+        if (symbols.count(target) && target != self)
+            needs.add(target, !record(named(target).kind));
+        if (auto it = qualified_globals.find(target); it != qualified_globals.end())
+            for (auto k : it->second) if (k != unit) needs.functions.insert(k);
     }
-    string imports(size_t unit, bool implementation = false) const {
+    void use_imports(const Decl& d, Needs& needs) const {
+        for (const auto& imp : p.units[d.unit].imports)
+            import_deps(imp, d.unit, needs, d.key());
+    }
+    bool local_target(const Import& imp, size_t u) const {
+        if (imp.wildcard) return false;
+        const auto key = p.import_target(imp);
+        return (symbols.count(key) && named(key).unit == u) ||
+               (qualified_globals.count(key) && qualified_globals.at(key).count(u));
+    }
+    string imports(size_t unit) const {
         string code;
         for (const auto& u : p.units[unit].imports) {
+            if (p.units[unit].ordered || local_target(u, unit)) continue;
             auto name = p.import_target(u);
-            // A using declaration for an out-of-line function is a source
-            // convenience. Emit it after all .cpp includes, outside public APIs.
-            if (implementation != qualified_globals.contains(name)) continue;
             if (u.wildcard && p.namespaces.count(name)) code += namespace_block(name, {});
             code += namespace_block(u.ns, u.code);
         }
@@ -335,6 +344,14 @@ class Generator {
         // A per-type detail header cannot see earlier free helpers from the
         // same public header. Preserve source order for these inline calls.
         bool ordered = unit.ordered;
+        std::map<size_t, string> in_place;
+        // Keep imports inside their original #if branch and after local declarations.
+        for (const auto& imp : unit.imports) if (unit.ordered || local_target(imp, u)) {
+            ordered = true;
+            if (imp.wildcard && p.namespaces.count(p.import_target(imp)))
+                in_place[imp.before] += namespace_block(p.import_target(imp), {});
+            in_place[imp.before] += namespace_block(imp.ns, imp.code);
+        }
         Set helpers;
         auto uses_helper = [&](auto&& self, const Decl& part) -> bool {
             if (part.impl.empty() && (part.kind == "method" || part.kind == "template")) {
@@ -376,6 +393,9 @@ class Generator {
         };
         for (auto i : indices) visit(visit, i);
         string fwd = guard, api, local, bodies, private_code;
+        Needs private_deps;
+        for (const auto& imp : unit.private_imports) import_deps(imp, u, private_deps);
+        private_code += deps(private_deps, u, false);
         for (const auto& block : unit.implementation_preamble) private_code += block + "\n";
         bool implementation = private_code.find_first_not_of(" \t\r\n") != string::npos;
         Needs pub, cpp;
@@ -394,6 +414,10 @@ class Generator {
         }
         for (auto i : indices) {
             const auto& d = p.decls[i];
+            if (auto pos = in_place.find(i); pos != in_place.end()) {
+                api += pos->second;
+                in_place.erase(pos);
+            }
             if (d.kind == "nested_definition") continue;
             if (d.kind == "forward" && !ordered) {
                 fwd += namespace_block(d.ns, d.header);
@@ -448,19 +472,15 @@ class Generator {
             if (ordered || !variable(i)) define(define, d);
         }
         string head = guard;
-        if (!indices.empty() || !unit.includes.empty()) {
-            for (auto& imp : unit.imports) {
-                auto q = p.import_target(imp);
-                if (symbols.count(q)) pub.add(q, !record(named(q).kind));
-                if (qualified_globals.count(q))
-                    for (auto k : qualified_globals.at(q))
-                        if (k != u) cpp.functions.insert(k);
-            }
+        if (!indices.empty() || !unit.includes.empty() || !unit.imports.empty()) {
+            for (const auto& [_, text] : in_place) api += text;
+            for (const auto& imp : unit.imports)
+                if (!local_target(imp, u)) import_deps(imp, u, pub);
             head += include(unit.rel + ".fwd.hpp") + deps(pub, u, true) + imports(u) + "\n" + api;
         }
         for (auto& k : pub.full) cpp.full.erase(k);
         string impl = banner + include(unit.rel + ".hpp") + private_code + deps(cpp, u, false) + "\n" +
-                      imports(u, true) + local + bodies;
+                      local + bodies;
         outputs["include/" + unit.rel + ".fwd.hpp"] = fwd;
         outputs["include/" + unit.rel + ".hpp"] = head;
         if (implementation || !local.empty() || fixed_cpp_outputs)

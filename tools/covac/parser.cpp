@@ -728,7 +728,7 @@ class Parser {
                     if (wildcard) ++k;
                     auto q = qualified_name(k);
                     if (k != semi) fail(k, "unsupported using declaration");
-                    p.units[uid].imports.push_back({d.ns, d.header, q, wildcard});
+                    p.units[uid].imports.push_back({d.ns, d.header, q, wildcard, p.decls.size()});
                 }
             } else {
                 d.kind = "alias";
@@ -771,6 +771,28 @@ class Parser {
         }
     }
 
+    // Private code is emitted verbatim. Collect namespace-scope imports only
+    // for dependencies; they must never participate in public name lookup.
+    void private_imports(Index i, Index limit, const string& ns) {
+        for (; i < limit; i = end[i]) {
+            if (at(i) != "using" && at(i) != "namespace") continue;
+            Index k = i + 1;
+            bool wildcard = at(i) == "using" && at(k) == "namespace";
+            if (wildcard) ++k;
+            if (at(k) == "::") ++k;
+            if (identifier(at(k))) {
+                ++k;
+                while (k + 1 < limit && at(k) == "::" && identifier(at(k+1))) k += 2;
+            }
+            if (at(i) == "namespace" && at(k) == "{") {
+                Index name = i + 1;
+                private_imports(k+1, end[k]-1, name == k ? ns : qualify(ns, qualified_name(name)));
+            } else if (at(i) == "using" && at(k) == ";" && k > i + 1) {
+                Index name = i + 1 + wildcard;
+                p.units[uid].private_imports.push_back({ns, {}, qualified_name(name), wildcard});
+            }
+        }
+    }
     void validate_block(Index open, Index close) const {
         int depth = 0;
         for (Index j = open + 1; j < close; ++j) {
@@ -803,6 +825,7 @@ class Parser {
                 const Index open = i + (anonymous ? 1 : 2);
                 const Index close = end[open] - 1;
                 auto& unit = p.units[uid];
+                private_imports(open + 1, close, ns);
                 if (anonymous) {
                     unit.implementation_preamble.push_back(namespace_block(ns, slice(i, close + 1)));
                 } else {

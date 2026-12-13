@@ -164,6 +164,10 @@ Public include paths do **not** contain a `cova/` or `cpp/` prefix:
 
 The generator may split type definitions into internal `detail/` headers to avoid artificial file-level include cycles. Native clients should use the public headers.
 
+### Namespace imports
+
+A namespace-scope `using` declaration is part of the generated header, including when it imports a function. Put implementation-only imports inside `@private_scope { ... }`. They appear only in the generated implementation file. For named imports, covac looks up the Cova declaration and includes its dependencies before the import. Native library declarations still require their native headers.
+
 ## API overview
 
 | API | Purpose |

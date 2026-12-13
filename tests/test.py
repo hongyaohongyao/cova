@@ -1193,11 +1193,61 @@ struct Verify : cova::Processor {
             int result() { return count() + data::get()->x; }
         }""")
         self.put("main.cpp", """#include <math/Calc.hpp>
-            int main() { return math::result() != 7; }""")
+            int main() { return math::result() != 7 || math::count() != 5; }""")
         self.generate()
         api = (self.out / "include/math/Calc.hpp").read_text()
-        self.assertNotIn("Factory.hpp", api)
-        self.assertNotIn("using data::count", api)
+        self.assertIn("Factory.hpp", api)
+        self.assertIn("using data::count", api)
+        self.build_run()
+
+    def test_public_and_private_using_dependencies(self):
+        self.put("Format.cova", "namespace fmt { inline int general(int x){ return x+1; } }")
+        self.put("Hidden.cova", "namespace secret { int offset(){ return 4; } }")
+        self.put("Export.cova", "namespace api { using fmt::general; }")
+        self.put("Check.cova", """
+            @private_scope { namespace check { using secret::offset; } }
+            namespace check {
+                using fmt::general;
+                struct Reader { inline int read() const { return general(1); } };
+                int run() { return offset() + general(2); }
+            }
+        """)
+        self.put("main.cpp", """
+            #include <Export.hpp>
+            #include <Check.hpp>
+            int main(){ return api::general(0)!=1 || check::Reader{}.read()!=2 || check::run()!=7; }
+        """)
+        self.generate()
+        api = (self.out / "include/Check.hpp").read_text()
+        cpp = (self.out / "src/Check.cpp").read_text()
+        self.assertNotIn("Hidden.hpp", api)
+        self.assertNotIn("secret::offset", api)
+        self.assertLess(cpp.index("Hidden.hpp"), cpp.index("using secret::offset"))
+        self.assertNotIn("using fmt::general", cpp)
+        self.build_run()
+
+    def test_conditional_using_keeps_its_guard(self):
+        self.put("Source.cova", "namespace src { int choose(){return 1;} }")
+        self.put("Facade.cova", """
+            namespace api {
+            #if 0
+                using src::choose;
+            #else
+                inline int choose(){return 2;}
+            #endif
+            }
+        """)
+        self.put("main.cpp", "#include <Facade.hpp>\nint main(){return api::choose()!=2;}")
+        self.generate()
+        self.build_run()
+
+    def test_same_unit_using_after_definition(self):
+        self.put("Local.cova", """
+            namespace fmt { inline int general(){ return 9; } }
+            namespace api { using fmt::general; inline int run(){ return general(); } }
+        """)
+        self.put("main.cpp", "#include <Local.hpp>\nint main(){ return api::run()!=9; }")
+        self.generate()
         self.build_run()
 
     def test_literals_and_comments(self):
