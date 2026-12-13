@@ -1,10 +1,16 @@
 @private_scope {
-    namespace demo { using plain::adjust; }
+    namespace demo {
+        using plain::adjust;
+        using demo::base;
+    }
 }
-namespace api { using scaled::adjust; }
+namespace api {
+    using scaled::adjust;
+    using demo::limit;
+}
 namespace demo {
     namespace {
-        int bias() { return 3; }
+        int bias() { return base - 1; }
     }
     int read(int n) { return adjust(n) + bias(); }
 }

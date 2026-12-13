@@ -40,7 +40,18 @@ Named Cova imports can bring in the defining header before the import. Native li
 
 普通命名空间中的 `using` 进入公开头。仅实现需要的导入和头文件放进 `@private_scope`。
 私有块控制输出位置，内部链接仍需匿名命名空间或 `static`。不要在仅实现可见的块里定义公开模板需要的名称。
-依赖分析按声明和名称收集信息，并不完整求解 C++ 重载与遮蔽。同名参数和其他单元的全局常量可能引入额外头文件。
+依赖分析按声明和名称收集信息，并不完整求解 C++ 重载与遮蔽。
+
+### Explicit value imports · 跨文件变量与常量
+
+Use a named namespace-scope `using` to request a cross-file value dependency. See [Rules](generated.md#rules) and [View](generated.md#view).
+Public `using demo::limit;` exports `api::limit`. The private import of `demo::base` is emitted only in View.cpp.
+For a namespace, use `using namespace config;` for name lookup only. A bare `using config;` cannot import a namespace. Same-unit values still participate in automatic dependency ordering. Type and function lookup is unchanged.
+
+迁移已有代码时，在使用方的命名空间中写 `using config::limit;`。仅 CPP 使用时放进 `@private_scope`。
+同一命名空间分布在不同文件中也需要显式导入。使用全局命名空间的值可写 `using ::limit;`。
+`using namespace config;`、单独写 `config::limit` 或使用同名局部变量，都不会让生成器自动引入外部变量的定义。
+也可以手写 `#include "config.hpp"` 并直接使用 `config::limit`，无需再写 `using`。仅 CPP 使用时将 include 放在 `@private_scope` 中。该规则控制生成的依赖。若原生头已间接提供声明，C++ 编译器仍可正常解析它。
 
 In Counter, the whole `#ifndef STEP` through `#endif` belongs to one private block.
 The caller fails compilation if the macro leaks. Keep conditional groups balanced within their scope.

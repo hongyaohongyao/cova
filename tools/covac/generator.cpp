@@ -128,7 +128,13 @@ class Generator {
     // Keep them out of Project::named so type lookup and SDK metadata
     // never mistake a variable for a class.
     std::map<string, size_t> symbols;
-    Set short_values;
+    // Named using declarations resolve through the full symbol table in
+    // import_deps(). Bare tokens can only discover values in their own unit.
+    struct UnitValues {
+        Set names;
+        std::map<string, size_t> symbols;
+    };
+    vector<UnitValues> values;
     std::map<string, std::set<size_t>> qualified_globals;
     std::map<string, size_t> functions;
     Set function_names;
@@ -152,7 +158,7 @@ class Generator {
             if (id == "{") ++brace;
             if (id == "}") --brace;
             if (!initializers && !function_names.count(id) && !short_types.count(id) &&
-                !short_values.count(id)) continue;
+                !values[d.unit].names.count(id)) continue;
             if (word(i - 1) == "." || word(i - 1) == "->") continue;
             if (id == part.name && (record(part.kind) || part.kind == "enum") &&
                 (word(i - 1) == "struct" || word(i - 1) == "class" || word(i - 1) == "enum"))
@@ -193,7 +199,9 @@ class Generator {
                 if (!q.empty() && q != d.key()) needs.add(q, true);
                 continue;
             }
-            const auto q = p.lookup_symbol(raw, d, symbols);
+            auto q = p.lookup_type(raw, d);
+            if (q.empty() && values[d.unit].names.count(id))
+                q = p.lookup_symbol(raw, d, values[d.unit].symbols);
             if (q.empty() || (q == d.key() && d.kind == "template_type")) continue;
             size_t j = i + 1;
             while (word(j) == "const" || word(j) == "volatile") ++j;
@@ -488,7 +496,7 @@ class Generator {
     }
 
 public:
-    explicit Generator(const Project& p_) : p(p_), by_unit(p.units.size()) {
+    explicit Generator(const Project& p_) : p(p_), values(p.units.size()), by_unit(p.units.size()) {
         symbols = p.named;
         for (size_t i = 0; i < p.decls.size(); ++i) {
             auto& d = p.decls[i];
@@ -501,7 +509,8 @@ public:
             if (p.named.count(d.key())) short_types.insert(d.name);
             if (d.kind == "variable") {
                 symbols.emplace(d.key(), i);
-                short_values.insert(d.name);
+                values[d.unit].names.insert(d.name);
+                values[d.unit].symbols.emplace(d.key(), i);
             }
         }
     }

@@ -20,6 +20,6 @@ int main() {
     demo::Record record;
     if (record.state != demo::Record::State::ready ||
         demo::Pair<int>{record.data.id, 4}.sum() != 7) return 3;
-    if (api::adjust(5) != 10 || demo::read(5) != 9) return 4;
+    if (api::limit != 6 || api::adjust(5) != 10 || demo::read(5) != 9) return 4;
     return demo::Inspector{}.read(demo::Vault{}) != 6;
 }

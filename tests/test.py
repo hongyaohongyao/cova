@@ -1160,7 +1160,8 @@ struct Verify : cova::Processor {
         self.put("A.cova", """int counter = 1;
             int first() { return helper(); }
             static int helper() { return ++counter; }""")
-        self.put("B.cova", """static int helper() { return counter + 3; }
+        self.put("B.cova", """@private_scope { using ::counter; }
+            static int helper() { return counter + 3; }
             int second() { return helper(); }""")
         self.put("main.cpp", """#include <A.hpp>
             #include <B.hpp>
@@ -1597,10 +1598,103 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
+    def test_external_values_require_named_imports(self):
+        self.put("Config.cova", """
+            namespace demo { constexpr int limit = 9; }
+            namespace other { constexpr int limit = 3; }
+        """)
+        self.put("Counter.cova", """
+            namespace demo {
+                struct Counter {
+                    inline int run(int limit) { return limit; }
+                    int read() { int limit = 4; return limit; }
+                };
+            }
+        """)
+        self.put("Wildcard.cova", """
+            using namespace demo;
+            using namespace other;
+            int run(int limit) { return limit + 1; }
+        """)
+        self.put("Qualified.cova", "int read_limit() { return demo::limit; }")
+        self.generate()
+        for rel in ("include/detail/demo/Counter.hpp", "src/Counter.cpp", "include/Wildcard.hpp",
+                    "src/Wildcard.cpp", "include/Qualified.hpp", "src/Qualified.cpp"):
+            self.assertNotIn("limit.hpp", (self.out / rel).read_text())
+        self.put("Qualified.cova", """
+            @private_scope { using demo::limit; }
+            int read_limit() { return demo::limit; }
+        """)
+        self.put("main.cpp", """
+            #include <Counter.hpp>
+            #include <Qualified.hpp>
+            #include <Wildcard.hpp>
+            int main() {
+                demo::Counter c;
+                return c.run(1) != 1 || c.read() != 4 || run(2) != 3 || read_limit() != 9;
+            }
+        """)
+        self.generate()
+        self.assertNotIn("limit.hpp", (self.out / "include/Qualified.hpp").read_text())
+        cpp = (self.out / "src/Qualified.cpp").read_text()
+        self.assertLess(cpp.index("limit.hpp"), cpp.index("using demo::limit"))
+        self.build_run()
+
+    def test_explicit_include_can_supply_external_values(self):
+        self.put("config.cova", "namespace config { constexpr int limit = 8; }")
+        self.put("Public.cova", """
+            #include "config.hpp"
+            inline int maximum() { return config::limit; }
+        """)
+        self.put("Private.cova", """
+            @private_scope {
+                #include "config.hpp"
+            }
+            int read_limit() { return config::limit; }
+        """)
+        self.put("main.cpp", """
+            #include <Private.hpp>
+            #include <Public.hpp>
+            int main() { return maximum()!=8 || read_limit()!=8; }
+        """)
+        self.generate()
+        self.assertNotIn("config.hpp", (self.out / "include/Private.hpp").read_text())
+        self.assertIn("config.hpp", (self.out / "src/Private.cpp").read_text())
+        self.build_run()
+
+    def test_public_and_private_variable_imports(self):
+        self.put("Config.cova", """
+            namespace config {
+                constexpr int scale = 2;
+                int count = 4;
+            }
+        """)
+        self.put("Read.cova", """
+            namespace app {
+                using config::scale;
+                struct Read {
+                    inline int get() const { return scale; }
+                    int next() { return ++count; }
+                };
+            }
+            @private_scope { namespace app { using config::count; } }
+        """)
+        self.put("main.cpp", """
+            #include <Read.hpp>
+            int main() { app::Read r; return r.get()!=2 || r.next()!=5 || app::scale!=2; }
+        """)
+        self.generate()
+        header = (self.out / "include/detail/app/Read.hpp").read_text()
+        self.assertLess(header.index("scale.hpp"), header.index("using config::scale"))
+        self.assertNotIn("count.hpp", header)
+        self.assertIn("count.hpp", (self.out / "src/Read.cpp").read_text())
+        self.build_run()
+
     def test_enum_and_global_dependency_graph(self):
         self.put("Types.cova", """
             struct A { inline int size() const { return m::n; } };
-            namespace m { inline constexpr int n = config::base + 1; }
+            using config::base;
+            namespace m { inline constexpr int n = base + 1; }
             enum class Mode : int { one = m::n, two };
             inline Mode next() { return Mode::two; }
         """)
