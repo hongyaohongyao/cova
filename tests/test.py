@@ -1561,6 +1561,63 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
+    def test_guarded_member_implementation_private_helper(self):
+        self.put("Switch.cova", """
+            @private_scope {
+                namespace { int secret(int n) { return n + 1; } }
+            }
+            #define ENABLED 1
+            namespace ui {
+            struct Switch {
+                int number;
+                Switch(int n = 1) : number(secret(n)) {}
+                #if ENABLED
+                int read() const { return secret(number); }
+                #else
+                int read() const { return 0; }
+                #endif
+                bool operator==(const Switch& other) const {
+                    return secret(number) == secret(other.number);
+                }
+            };
+            }
+            #undef ENABLED
+        """)
+        self.put("main.cpp", """
+            #include <Switch.hpp>
+            int main(){ ui::Switch a; return !(a == ui::Switch()) || a.read() != 3; }
+        """)
+        self.generate()
+        self.assertNotIn("secret", (self.out / "include/Switch.hpp").read_text())
+        self.build_run()
+
+    def test_specialized_template_inline_helpers_and_pure_destructor(self):
+        self.put("Values.cova", """
+            namespace app {
+            template<class T> struct Number { static int get() = delete; };
+            template<> struct Number<int> { static int get(){ return 3; } };
+            template<class T> struct Number<T*> : Number<T> {};
+            struct Base { virtual ~Base() = 0; };
+            struct Sub : Base { int get() { return Number<int*>::get(); } };
+            }
+        """)
+        self.put("Reader.cova", """
+            namespace helpers {
+            inline int add(int n) { return n + 2; }
+            struct Reader { inline int read(int n) const { return add(n); } };
+            }
+        """)
+        self.put("main.cpp", """
+            #include <Values.hpp>
+            #include <Reader.hpp>
+            #include <type_traits>
+            static_assert(std::is_abstract_v<app::Base>);
+            int main(){ app::Sub s; return helpers::Reader{}.read(s.get()) != 5; }
+        """)
+        self.generate()
+        self.assertFalse((self.out / "src/Reader.cpp").exists())
+        self.build_run()
+
     def test_macro_blocks_inline_and_guarded_definitions(self):
         self.put("Cfg.cova", """#define BASE(x) ((x)+3)
             @private_scope { #define OFFSET 2 }

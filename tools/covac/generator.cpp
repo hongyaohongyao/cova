@@ -332,6 +332,23 @@ class Generator {
     void render(size_t u, bool fixed_cpp_outputs) {
         const Unit& unit = p.units[u];
         const auto& indices = by_unit[u];
+        // A per-type detail header cannot see earlier free helpers from the
+        // same public header. Preserve source order for these inline calls.
+        bool ordered = unit.ordered;
+        Set helpers;
+        auto uses_helper = [&](auto&& self, const Decl& part) -> bool {
+            if (part.impl.empty() && (part.kind == "method" || part.kind == "template")) {
+                for (size_t n = 1; n < part.tokens.size(); ++n)
+                    if (part.tokens[n] == "(" && helpers.contains(part.tokens[n-1])) return true;
+            }
+            for (const auto& m : part.members) if (self(self, m)) return true;
+            return false;
+        };
+        for (auto i : indices) {
+            const auto& d = p.decls[i];
+            if (record(d.kind) && !helpers.empty() && uses_helper(uses_helper, d)) ordered = true;
+            if (d.kind == "function" || d.kind == "template") helpers.insert(d.name);
+        }
         if (!unit.includes.empty()) {
             string preamble = guard;
             for (const auto& directive : unit.includes) preamble += directive + "\n";
@@ -369,7 +386,7 @@ class Generator {
                 local += namespace_block(d.ns, line_directive(d) + d.impl);
             }
         }
-        if (!unit.ordered) for (auto i : order) {
+        if (!ordered) for (auto i : order) {
             const auto& d = p.decls[i];
             scan(cpp, d, d, true);
             implementation = true;
@@ -378,7 +395,7 @@ class Generator {
         for (auto i : indices) {
             const auto& d = p.decls[i];
             if (d.kind == "nested_definition") continue;
-            if (d.kind == "forward" && !unit.ordered) {
+            if (d.kind == "forward" && !ordered) {
                 fwd += namespace_block(d.ns, d.header);
                 continue;
             }
@@ -391,9 +408,9 @@ class Generator {
                     bodies += d.header + "\n";
                 continue;
             }
-            if (record(d.kind) && !unit.ordered) fwd += forward(d);
-            if (unit.ordered && d.kind != "local") {
-                if (symbols.count(d.key())) {
+            if (record(d.kind) && !ordered) fwd += forward(d);
+            if (ordered && d.kind != "local") {
+                if (symbols.count(d.key()) && symbols.at(d.key()) == i) {
                     const auto& n = graph.at(d.key());
                     for (const auto& key : n.full) if (named(key).unit != u) pub.add(key, true);
                     for (const auto& key : n.fwd) if (named(key).unit != u) pub.add(key, false);
@@ -415,6 +432,12 @@ class Generator {
                 api += namespace_block(d.ns, declaration_text(d, function_text(d, false)));
             }
             auto define = [&](auto&& self, const Decl& x) -> void {
+                if (x.kind == "directive") {
+                    if (x.name.starts_with("if") || x.name.starts_with("el") ||
+                        x.name == "endif" || x.name == "define" || x.name == "undef")
+                        bodies += x.header + "\n";
+                    return;
+                }
                 for (const auto& m : x.members) self(self, m);
                 if (x.impl.empty()) return;
                 implementation = true;
@@ -422,7 +445,7 @@ class Generator {
                 const bool qualified = x.kind == "function" || x.kind == "method";
                 bodies += namespace_block(qualified ? "" : d.ns, line_directive(x) + function_text(x, true)) + "\n";
             };
-            if (unit.ordered || !variable(i)) define(define, d);
+            if (ordered || !variable(i)) define(define, d);
         }
         string head = guard;
         if (!indices.empty() || !unit.includes.empty()) {

@@ -471,7 +471,12 @@ class Parser {
         if (depth || i == limit) fail(first, "incomplete template");
         d.kind = "template";
         if (record(at(i)) || at(i) == "using") {
-            d.kind = "template_type";
+            // A specialization shares its primary template's symbol.
+            if (record(at(i)) && at(i+2) == "<") {
+                d.kind = "template";
+                p.units[uid].ordered = true;
+            } else if (record(at(i)) && at(i+2) == ";") d.kind = "forward";
+            else d.kind = "template_type";
             d.name = at(i+1);
         }
         for (; i < limit; i = end[i]) {
@@ -623,7 +628,17 @@ class Parser {
                 while (args < i && at(args) != "(") args = end[args];
                 if (args == i) fail(op, "expected operator parameters");
                 d.name = slice(op, args);
-                callable(d, first, op, args, i, owner);
+                const auto defaults = callable(d, first, op, args, i, owner);
+                if (at(i) == "{" && !header_body && !has_auto && op > first &&
+                    at(first) != "explicit" && at(first) != "virtual") {
+                    d.header_count = i - first;
+                    d.header = slice(first, i) + ";";
+                    d.impl = definition(first, op, args, i, owner, defaults, d.ns) + " ";
+                    d.body_offset = d.impl.size();
+                    d.impl += slice(i, end[i]);
+                    i = end[i];
+                    return;
+                }
                 if (at(i) == "{") d.body_offset = t[i].begin - t[first].begin;
                 i = end[i];
                 d.header = slice(first, i);
@@ -675,6 +690,9 @@ class Parser {
             d.name = slice(name, paren);
             const auto defaults = callable(d, first, name, paren, colon == none ? i : colon, owner);
             if (body == none) {
+                // A pure virtual destructor still runs during derived destruction.
+                if (!owner.empty() && at(name) == "~" && at(i-2) == "=" && at(i-1) == "0")
+                    d.impl = definition(first, name, paren, i-2, owner, defaults, d.ns) + " = default;";
                 d.header = slice(first, ++i);
                 if (internal) fail(first, "a file-local function needs a body");
                 return;
@@ -686,7 +704,7 @@ class Parser {
                 d.kind = "local";
                 d.header = slice(first, body) + ";";
                 d.impl = definition(first, name, paren, body, owner, defaults) + " " + slice(body, i);
-            } else if (header_body || (has_auto && !trailing) || (!owner.empty() && p.units[uid].ordered)) {
+            } else if (header_body || (has_auto && !trailing)) {
                 d.header_count = i - first;
                 d.header = all;
             } else {
