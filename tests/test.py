@@ -1250,6 +1250,20 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
+    def test_large_source_and_aligned_types_in_processor(self):
+        self.put("Records.cova", "// " + "x" * 90000 + "\n" + "".join(
+            f"@Record struct alignas(8) Data{i} {{ int n; }};\n" for i in range(80)))
+        self.put("Check.cova", """
+            #include <annotation.hpp>
+            struct Check : cova::Processor {
+                void process(cova::Context& ctx) override {
+                    if (!ctx.findClass("Data79") || !ctx.findClass("Data0"))
+                        ctx.error("missing aligned declarations");
+                }
+            };
+        """, self.annotation)
+        self.generate("--allow-annotations")
+
     def test_literals_and_comments(self):
         self.put("Path With Spaces/Mix.cova", '''// @Nonexistent {{{
             struct Mix {

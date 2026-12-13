@@ -77,6 +77,15 @@ void execute(std::vector<string> args, const string& stage) {
 // Encode source spellings as data. Only definitions and explicit annotation
 // arguments are pasted as executable C++ in the generated host program.
 string literal(const string& text) {
+    // Escaped bytes can expand to four source characters. Keep each
+    // individual token below MSVC's literal limit, including UTF-8 input.
+    constexpr size_t chunk = 3072;
+    if (text.size() > chunk) {
+        string result = "std::string()";
+        for (size_t i = 0; i < text.size(); i += chunk)
+            result += "\n.append(" + literal(text.substr(i, chunk)) + ")";
+        return result;
+    }
     string out = "\"";
     for (unsigned char ch : text) {
         if (ch < 32 || ch >= 127) {
@@ -205,17 +214,33 @@ void emit_node(std::ostream& out, const Decl& d, const string& container,
 
 void emit_snapshot(std::ostream& out, const Project& project) {
     out << "        cova::Snapshot project;\n";
-    for (const auto& source : project.sources)
+    // Bound the number of temporary objects and cleanup states per
+    // host function without changing the order or identity of snapshot nodes.
+    size_t count = 0;
+    auto batch = [&] {
+        if (count && count % 64 == 0) out << "        }();\n";
+        if (count++ % 64 == 0) out << "        [&]() {\n";
+    };
+    for (const auto& source : project.sources) {
+        batch();
         out << "        project.sources->add(" << literal(source) << ");\n";
+    }
     for (const auto& d : project.decls) {
-        if (d.kind == "function") emit_node(out, d, "project.functions");
+        if (d.kind == "function") {
+            batch();
+            emit_node(out, d, "project.functions");
+        }
         if (!record(d.kind) && d.kind != "alias") continue;
+        batch();
         emit_node(out, d, "project.types");
         for (const auto& m : d.members) {
-            if (m.kind == "field" || m.kind == "method")
+            if (m.kind == "field" || m.kind == "method") {
+                batch();
                 emit_node(out, m, "project.types.back()." + m.kind + "s", d.key());
+            }
         }
     }
+    if (count) out << "        }();\n";
     out << "        project.linkTypes();\n";
 }
 
@@ -506,7 +531,7 @@ fs::path run_host(const Program& program, const fs::path& work, const fs::path& 
     if (msvc) {
         // The cl-style /std switches start at C++14.
         const auto dialect = standard == "11" ? "14" : standard;
-        args.insert(args.end(), {"/nologo", "/std:c++" + dialect, "/EHsc", "/utf-8",
+        args.insert(args.end(), {"/nologo", "/std:c++" + dialect, "/EHsc", "/utf-8", "/bigobj",
                                  "/Fo" + directory.string() + "\\", "/Fe" + exe.string()});
     } else {
         args.insert(args.end(), {"-std=c++" + standard, "-o", exe.string()});

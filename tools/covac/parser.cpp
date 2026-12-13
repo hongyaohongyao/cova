@@ -920,6 +920,8 @@ class Parser {
                 Index first = i;
                 d.kind = at(i++);
                 if (d.kind == "enum" && record(at(i))) ++i;
+                // Alignment specifiers belong to the declaration, not the type name.
+                while (record(d.kind) && at(i) == "alignas" && at(i+1) == "(") i = end[i+1];
                 if (!identifier(at(i))) fail(i, "expected a type name");
                 d.name = at(i++);
                 if (record(d.kind) && at(i) == ";") {
