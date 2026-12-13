@@ -1,18 +1,12 @@
 #include <godot_cpp/classes/node.hpp>
 
 namespace godot {
+    @GodotClass
+    class Player : public Node {
+        int health = 100;
 
-@GodotClass
-class Player : public Node {
-    int health = 100;
-
-protected:
-    static void _bind_methods() {}
-
-public:
-    int get_health() const {
-        return health;
-    }
-};
-
+    public:
+        @Bind
+        int get_health() const { return health; }
+    };
 }

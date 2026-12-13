@@ -2,6 +2,6 @@
 #pragma once
 
 #include <game/Enemy.fwd.hpp>
-#include <string>
+#include <game/Enemy.includes.hpp>
 #include <detail/game/Enemy.hpp>
 

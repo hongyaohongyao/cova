@@ -1,0 +1,6 @@
+namespace scaled {
+    inline int adjust(int x) { return x * 2; }
+}
+namespace plain {
+    int adjust(int x) { return x + 1; }
+}

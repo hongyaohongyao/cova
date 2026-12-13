@@ -1,0 +1,11 @@
+namespace demo {
+    constexpr int limit = base + 2;
+    constexpr int base = 4;
+    class Vault {
+        friend struct Inspector;
+        int secret = limit;
+    };
+    struct Inspector {
+        int read(const Vault& v) const { return v.secret; }
+    };
+}

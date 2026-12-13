@@ -2,6 +2,6 @@
 #pragma once
 
 #include <Player.fwd.hpp>
-#include <godot_cpp/classes/node.hpp>
+#include <Player.includes.hpp>
 #include <detail/godot/Player.hpp>
 

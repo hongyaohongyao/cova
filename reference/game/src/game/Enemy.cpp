@@ -2,26 +2,20 @@
 #include <game/Enemy.hpp>
 #include <detail/game/Player.hpp>
 
-namespace game {
 #line 7 "src/cova/game/Enemy.cova"
-void Enemy::setRival(Player& other) {
+auto game::Enemy::setRival(Player& other) -> void {
         rival = &other;
     }
-}
 
-namespace game {
 #line 11 "src/cova/game/Enemy.cova"
-void Enemy::bump() {
+auto game::Enemy::bump() -> void {
         if (rival && health > 0) {
             rival->loseHealth(7);
         }
     }
-}
 
-namespace game {
 #line 17 "src/cova/game/Enemy.cova"
-void Enemy::loseHealth(int points) {
+auto game::Enemy::loseHealth(int points) -> void {
         health -= points;
     }
-}
 

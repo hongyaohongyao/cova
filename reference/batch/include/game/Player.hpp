@@ -2,6 +2,6 @@
 #pragma once
 
 #include <game/Player.fwd.hpp>
-#include <string>
+#include <game/Player.includes.hpp>
 #include <detail/game/Player.hpp>
 

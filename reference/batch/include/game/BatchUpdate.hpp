@@ -8,7 +8,7 @@ struct Enemy;
 namespace game {
 class Player;
 }
-#include <string>
+#include <game/BatchUpdate.includes.hpp>
 
 namespace game {
 void batchUpdate(std::string& trace, game::Enemy& c0, game::Player& c1);

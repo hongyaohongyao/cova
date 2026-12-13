@@ -1,0 +1,6 @@
+namespace demo {
+    struct Pet {
+        Owner* owner = nullptr;
+        int points = 7;
+    };
+}

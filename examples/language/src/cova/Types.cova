@@ -1,0 +1,14 @@
+namespace demo {
+    struct alignas(8) Record {
+        enum class State { idle, ready };
+        struct Data { int id = 3; };
+        Data data;
+        State state = State::ready;
+    };
+
+    template<class T>
+    struct Pair {
+        T a, b;
+        T sum() const { return a + b; }
+    };
+}

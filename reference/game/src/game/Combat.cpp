@@ -3,10 +3,8 @@
 #include <detail/game/Enemy.hpp>
 #include <detail/game/Player.hpp>
 
-namespace game {
 #line 3 "src/cova/game/Combat.cova"
-int totalHealth(const Player& player, const Enemy& enemy) {
+auto game::totalHealth(const Player& player, const Enemy& enemy) -> int {
     return player.getHealth() + enemy.health;
-}
 }
 

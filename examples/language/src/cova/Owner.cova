@@ -1,0 +1,6 @@
+namespace demo {
+    struct Owner {
+        Pet* pet = nullptr;
+        int score() const { return pet ? pet->points : 0; }
+    };
+}

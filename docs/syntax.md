@@ -1,0 +1,58 @@
+# Cova syntax and code generation · 语法与生成规则
+
+[Run the examples / 复现](../examples/language/README.md) · [Generated files / 生成结果](generated.md) · [SDK](../sdk) · [Architecture](ARCHITECTURE.md)
+
+## Follow one declaration · 从一个方法开始
+
+Read [Counter.cova](../examples/language/src/cova/Counter.cova) alongside [the actual output](generated.md#counter).
+Write the body in the class. The public header pulls in the class definition, which declares
+`int advance(int cap);`. The implementation defines `demo::Counter::advance` with a trailing return type.
+The source location in `#line` points the C++ compiler back to your method.
+The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a cap of 3 and checks for 2 and 3.
+
+类和实现写在同一份源文件中。调用方包含 `<Counter.hpp>`，不要依赖内部的 `detail/` 路径。
+改动方法时编辑源文件，重新转译。构建脚本按实际输出清单编译，不能假设每个输入都有同名 CPP。
+
+| Source | Destination | Visibility |
+| --- | --- | --- |
+| `src/cova/a/B.cova` | `include/a/B.hpp`, `include/a/B.fwd.hpp`, optional `src/a/B.cpp` | Include `<a/B.hpp>` for the complete public API |
+| Normal includes and namespace imports | Public headers | Also visible to callers |
+| Template bodies and header-defined inline functions | Headers | Their dependencies must be visible there |
+| `@private_scope { ... }` and anonymous namespace helpers | Current implementation | Supply native dependencies explicitly |
+| `src/annotation/*.cova` | Native host processor | Executed during generation with explicit permission |
+| `src/cpp/` | Handwritten C++ | Compile with generated sources |
+
+## Dependencies · 依赖和顺序
+
+- [Owner](generated.md#owner) ↔ [Pet](generated.md#pet) uses pointers in both directions. covac supplies forward declarations. Dereferencing `pet` in the method body requires its definition in the implementation. Two objects cannot contain each other by value.
+- [Rules](generated.md#rules) defines `limit` before `base`. Follow the includes from the header for `limit` to the declaration of `base`. A cyclic initializer still has no valid order. Friendship lets `Inspector` read the private value. It does not make the field public.
+- [Types](generated.md#types) combines `struct alignas(8) Record`, nested `Data`, scoped `State`, and a class template with a multi-variable declaration. The native test checks alignment and reads the nested values. Both Types and Pet are header-only. The test checks that neither emits a CPP.
+
+相互引用的指针可以依靠自动前置声明。按值字段、基类以及需要访问成员的表达式需要完整类型。
+枚举项要按所属作用域使用，例如 `demo::Record::State::ready`。模板实例化时要能看到模板体和依赖。
+同一类的定义与成员实现放在一起，生成器不会隐式合并跨文件的类片段。
+
+## Names and macros · 名称与预处理
+
+Compare [Math](generated.md#math) and [View](generated.md#view). The two functions named `adjust` live in separate namespaces.
+Public `using scaled::adjust` makes `api::adjust(5)` return 10. The private import selects `plain::adjust` inside the implementation. Adding the anonymous helper's 3 gives `demo::read(5) == 9`.
+Named Cova imports can bring in the defining header before the import. Native library names still require a native include.
+
+普通命名空间中的 `using` 进入公开头。仅实现需要的导入和头文件放进 `@private_scope`。
+私有块控制输出位置，内部链接仍需匿名命名空间或 `static`。不要在仅实现可见的块里定义公开模板需要的名称。
+依赖分析按声明和名称收集信息，并不完整求解 C++ 重载与遮蔽。同名参数和其他单元的全局常量可能引入额外头文件。
+
+In Counter, the whole `#ifndef STEP` through `#endif` belongs to one private block.
+The caller fails compilation if the macro leaks. Keep conditional groups balanced within their scope.
+Keep public macros before the declarations that need them. An include needed by an inline method belongs in the header.
+`@private_scope` is built in and does not require annotation execution.
+
+## Processors · 注解
+
+[Dictionary](../examples/dictionary/src/annotation/Updates.cova) reads `@Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
+
+[Godot](../examples/godot_macro) shows two distinct insertion points. `ctx.insertCpp` inserts the GDCLASS macro immediately inside the class. `ctx.addMember` adds a method that goes through declaration and implementation generation.
+The native entry registers the class at scene initialization. The script checks the result through ClassDB.
+
+注解名由项目的处理器解释。只有可信工程才能开启 `--allow-annotations`，这会编译并运行宿主机代码。
+插入的原始 C++ 片段要自行提供分号和依赖。遇到复杂声明先尝试类型别名，或将独立的原生接口留在 `src/cpp`。

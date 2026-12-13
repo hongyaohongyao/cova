@@ -2,6 +2,6 @@
 #pragma once
 
 #include <game/Player.fwd.hpp>
-#include <Physics.hpp>
+#include <game/Player.includes.hpp>
 #include <detail/game/Player.hpp>
 

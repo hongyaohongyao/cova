@@ -2,33 +2,25 @@
 #include <game/Player.hpp>
 #include <detail/game/Enemy.hpp>
 
-namespace game {
 #line 12 "src/cova/game/Player.cova"
-void Player::setRival(Enemy& other) {
+auto game::Player::setRival(Enemy& other) -> void {
         rival = &other;
     }
-}
 
-namespace game {
 #line 16 "src/cova/game/Player.cova"
-void Player::bump() {
+auto game::Player::bump() -> void {
         if (rival && Physics::canMove(*this)) {
             rival->loseHealth(12);
         }
     }
-}
 
-namespace game {
 #line 22 "src/cova/game/Player.cova"
-void Player::loseHealth(int points) {
+auto game::Player::loseHealth(int points) -> void {
         health -= points;
     }
-}
 
-namespace game {
 #line 2 "src/annotation/Getter.cova:5 [processor GetterProcessor]"
-int Player::getHealth() const {
+auto game::Player::getHealth() const -> int {
         return this->health;
     }
-}
 

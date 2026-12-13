@@ -106,6 +106,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
         endif()
         find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND AND NOT CMAKE_CROSSCOMPILING)
+            add_test(NAME documented_examples COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/examples.py" $<TARGET_FILE:covac> "${CMAKE_CXX_COMPILER}")
             add_test(NAME integration COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test.py" $<TARGET_FILE:covac> "${CMAKE_CXX_COMPILER}")
             if(CMAKE_GENERATOR STREQUAL "Ninja" OR CMAKE_GENERATOR STREQUAL "Unix Makefiles")

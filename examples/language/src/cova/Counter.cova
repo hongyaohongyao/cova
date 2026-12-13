@@ -1,0 +1,17 @@
+@private_scope {
+    #include <algorithm>
+    #ifndef STEP
+    #define STEP 2
+    #endif
+}
+
+namespace demo {
+    class Counter {
+        int value = 0;
+    public:
+        int advance(int cap) {
+            value = (std::min)(cap, value + STEP);
+            return value;
+        }
+    };
+}
