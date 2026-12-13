@@ -166,11 +166,10 @@ src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
 ## 宏、模板与私有依赖
 
 ```cpp
-@public {
-    #include <cstdint>
-    #define COVA_WIDTH 32
-}
-@private {
+#include <cstdint>
+#define COVA_WIDTH 32
+
+@private_scope {
     #if defined(_WIN32)
     #include <windows.h>
     #endif
@@ -187,14 +186,14 @@ namespace game {
 }
 ```
 
-公开块和私有块均可在文件或命名空间作用域使用，无需启用 Processor。普通 include 默认公开。公开块中的前置宏和 include 写入共享头文件，类和函数沿用正常的声明与实现分离规则，私有块只写入当前实现文件。每个宏块中的条件编译指令需要独立闭合。模板保留在头文件中，所依赖的声明也应公开。普通函数定义使用限定名，例如 `auto game::Buffer::width(int n) const -> int`。
+公开代码直接书写。普通 include 默认公开，文件开头的 #define 可进入公共头文件前置区域。若同一文件中有对应的 #undef，则保留指令顺序，以便在生成实现时重现条件分支。文件或命名空间作用域下可使用 `@private_scope { ... }`，无需启用 Processor。私有块内的条件编译必须独立闭合。模板保留在头文件中，所依赖的声明也应公开。普通函数定义使用限定名，例如 `auto game::Buffer::width(int n) const -> int`。
 
 ### 实现文件中的辅助代码
 
-在文件或命名空间作用域直接写匿名命名空间，covac 将它放进当前单元的 CPP 文件。只供实现使用的别名、using 指令或其他原生 C++ 声明也可以放进 @private 块。
+在文件或命名空间作用域直接写匿名命名空间，covac 将它放进当前单元的 CPP 文件。只供实现使用的别名、using 指令或其他原生 C++ 声明也可以放进 @private_scope 块。
 
 ~~~cpp
-@private {
+@private_scope {
     #include <cmath>
 }
 
@@ -202,7 +201,7 @@ namespace game {
     namespace {
         double distance2d(double x, double y) { return std::hypot(x, y); }
     }
-    @private {
+    @private_scope {
         using Scalar = double;
         static Scalar radius() { return distance2d(3, 4); }
     }
@@ -210,7 +209,7 @@ namespace game {
 }
 ~~~
 
-这些块按出现顺序写入当前实现文件，在公开头文件之后、生成的函数定义之前。块内代码采用 C++ 原生语义，不参与 Cova 的符号索引或自动依赖分析。请显式包含其依赖。@private 只控制输出位置，内部链接仍需使用匿名命名空间或 static。不要让公开头文件中的内联函数或模板依赖仅在实现文件中可见的名称。
+这些块按出现顺序写入当前实现文件，在公开头文件之后、生成的函数定义之前。块内代码采用 C++ 原生语义，不参与 Cova 的符号索引或自动依赖分析。请显式包含其依赖。@private_scope 只控制输出位置，内部链接仍需使用匿名命名空间或 static。不要让公开头文件中的内联函数或模板依赖仅在实现文件中可见的名称。
 
 ## Processor 与字典注解
 

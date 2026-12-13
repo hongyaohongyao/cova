@@ -79,11 +79,13 @@ class Parser {
         if (a >= b || b > count) return {};
         return src.substr(t[a].begin, t[b - 1].end - t[a].begin);
     }
+    std::set<string> undefined_macros;
     void match() {
         vector<Index> stack, conditionals;
         for (Index i = 0; i < count; ++i) {
             const auto& s = at(i);
             if (s == "#") {
+                if (at(i + 1) == "undef") undefined_macros.insert(at(i + 2));
                 if (one(at(i+1), {"if", "ifdef", "ifndef"})) conditionals.push_back(i);
                 if (one(at(i+1), {"else", "elif", "endif"})) {
                     if (conditionals.empty()) fail(i, "unmatched preprocessor directive");
@@ -91,7 +93,7 @@ class Parser {
                 }
                 const bool macro_block = !stack.empty() && stack.back() >= 2 &&
                     at(stack.back() - 2) == "@" &&
-                    one(at(stack.back() - 1), {"private", "public"});
+                    at(stack.back() - 1) == "private_scope";
                 end[i] = directive_end(i, macro_block ? at(stack.back()) : "");
                 i = end[i] - 1;
                 continue;
@@ -765,6 +767,7 @@ class Parser {
     }
 
     void scope(Index i, Index limit, const string& ns, Decl* owner, bool global) {
+        const auto first_decl = p.decls.size();
         if (owner) classes.push_back(owner);
         string access = owner && owner->kind == "class" ? "private" : "public";
         while (i < limit) {
@@ -772,8 +775,9 @@ class Parser {
                 ++i;
                 continue;
             }
-            const bool visibility = at(i) == "@" && one(at(i + 1), {"public", "private"}) &&
-                                    at(i + 2) == "{";
+            const bool visibility = at(i) == "@" && at(i + 1) == "private_scope" && at(i + 2) == "{";
+            if (at(i) == "@" && one(at(i + 1), {"public", "private"}) && at(i + 2) == "{")
+                fail(i, "obsolete visibility block: write public code directly or use @private_scope");
             const bool anonymous = at(i) == "namespace" && at(i + 1) == "{";
             if (visibility || anonymous) {
                 if (owner || input == Input::host)
@@ -785,23 +789,8 @@ class Parser {
                     unit.implementation_preamble.push_back(namespace_block(ns, slice(i, close + 1)));
                 } else {
                     validate_block(open, close);
-                    if (at(i + 1) == "private") {
-                        // Preserve helper code, macros and includes in their original order.
-                        const auto body = src.substr(t[open].end, t[close].begin - t[open].end);
-                        unit.implementation_preamble.push_back(namespace_block(ns, body));
-                    } else {
-                        // Public declarations participate in ordinary symbol resolution.
-                        // Only a complete leading directive group may be hoisted.
-                        Index begin = open + 1;
-                        int depth = 0;
-                        for (Index j = begin; global && j < close && at(j) == "#"; j = end[j]) {
-                            if (one(at(j + 1), {"if", "ifdef", "ifndef"})) ++depth;
-                            if (at(j + 1) == "endif") --depth;
-                            if (!depth) begin = end[j];
-                        }
-                        if (begin > open + 1) unit.includes.push_back(slice(open + 1, begin));
-                        if (begin < close) scope(begin, close, ns, nullptr, global);
-                    }
+                    const auto body = src.substr(t[open].end, t[close].begin - t[open].end);
+                    unit.implementation_preamble.push_back(namespace_block(ns, body));
                 }
                 i = close + 1;
                 continue;
@@ -811,7 +800,11 @@ class Parser {
                 i = end[first];
                 if (at(first+1) == "pragma" && at(first+2) == "once") continue;
                 auto& unit = p.units[uid];
-                if (global && at(first+1) == "include" && !unit.ordered) {
+                // A leading public define must not force subsequent methods inline:
+                // their bodies can refer to implementation-only helpers.
+                const bool leading_define = at(first + 1) == "define" && p.decls.size() == first_decl &&
+                    !undefined_macros.count(at(first + 2)); // Scoped macros must replay with their #undef.
+                if (global && !unit.ordered && (at(first + 1) == "include" || leading_define)) {
                     unit.includes.push_back(slice(first, i));
                 } else {
                     unit.ordered = true;
