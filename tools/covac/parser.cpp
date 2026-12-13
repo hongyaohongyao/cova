@@ -34,6 +34,17 @@ class Parser {
     vector<Index> end;
     Index count;
     vector<const Decl*> classes;
+    Index directive_end(Index start, bool in_block) const {
+        Index i = start + 1;
+        int parens = 0;
+        while (i < count && (t[i].line == t[i - 1].line || at(i - 1) == "\\")) {
+            if (in_block && at(i) == ")" && !parens) break;
+            if (at(i) == "(") ++parens;
+            if (at(i) == ")") --parens;
+            ++i;
+        }
+        return i;
+    }
 
     string class_path() const {
         string path;
@@ -48,7 +59,7 @@ class Parser {
         for (auto c : classes) {
             path = qualify(path, c->name);
             for (const auto& m : c->members)
-                if ((record(m.kind) || m.kind == "alias" || m.kind == "enum") && m.name == id)
+                if ((record(m.kind) || m.kind == "alias" || m.kind == "enum" || m.kind == "forward") && m.name == id)
                     matched = path;
         }
         return matched.empty() ? string{} : matched + "::";
@@ -66,13 +77,21 @@ class Parser {
         return src.substr(t[a].begin, t[b - 1].end - t[a].begin);
     }
     void match() {
-        vector<Index> stack;
+        vector<Index> stack, conditionals;
         for (Index i = 0; i < count; ++i) {
             const auto& s = at(i);
             if (s == "#") {
-                if (!one(at(i + 1), {"include", "pragma"}))
-                    fail(i, "unsupported preprocessor directive; put macros and conditionals in native "
-                            "C++ headers");
+                if (one(at(i+1), {"if", "ifdef", "ifndef"})) conditionals.push_back(i);
+                if (one(at(i+1), {"else", "elif", "endif"})) {
+                    if (conditionals.empty()) fail(i, "unmatched preprocessor directive");
+                    if (at(i+1) == "endif") conditionals.pop_back();
+                }
+                const bool macro_block = !stack.empty() && stack.back() >= 2 &&
+                    at(stack.back() - 2) == "@" &&
+                    one(at(stack.back() - 1), {"private_macros", "public_macros"});
+                end[i] = directive_end(i, macro_block);
+                i = end[i] - 1;
+                continue;
             }
             if (one(s, {"(", "[", "{"})) stack.push_back(i);
             if (one(s, {")", "]", "}"})) {
@@ -85,6 +104,7 @@ class Parser {
                 end[first] = i + 1;
             }
         }
+        if (!conditionals.empty()) fail(conditionals.back(), "unterminated #if");
         if (!stack.empty()) fail(stack.back(), "unclosed delimiter");
     }
     string qualified_name(Index& i) const {
@@ -432,19 +452,38 @@ class Parser {
         }
         return attrs;
     }
-    void directive(Index& i, bool global) {
-        if (!global) fail(i, "put #include at file scope");
-        Index first = i++;
-        while (i < count && t[i].line == t[first].line) ++i;
-        if (at(first + 1) == "pragma" && at(first + 2) == "once") return;
-        if (at(first + 1) != "include" || (at(first + 2) != "<" && !at(first + 2).starts_with('"')))
-            fail(first, "expected a literal #include");
-        p.units[uid].includes.push_back(slice(first, i));
+    // Preserve template bodies verbatim. A template must be visible at use sites.
+    void template_decl(Decl& d, Index& i, Index limit) {
+        const Index first = i++;
+        if (at(i) != "<") fail(first, "expected template parameter list");
+        int depth = 0;
+        do {
+            if (at(i) == "<") ++depth;
+            if (at(i) == ">") --depth;
+            if (at(i) == ">>") depth -= 2;
+            i = end[i];
+        } while (depth > 0 && i < limit);
+        if (depth || i == limit) fail(first, "incomplete template");
+        d.kind = "template";
+        if (record(at(i)) || at(i) == "using") {
+            d.kind = "template_type";
+            d.name = at(i+1);
+        }
+        for (; i < limit; i = end[i]) {
+            if (at(i) == "(" && d.name.empty() && identifier(at(i-1))) d.name = at(i-1);
+            if (at(i) != ";" && at(i) != "{") continue;
+            if (at(i) == "{" && one(at(end[i]), {",", "{"})) continue;
+            i = end[i];
+            if (i < limit && at(i) == ";") ++i;
+            d.header = slice(first, i);
+            return;
+        }
+        fail(first, "incomplete template declaration");
     }
     // Returns a definition prefix. Default arguments, virtual and override
     // belong to the declaration only.
     string definition(Index first, Index name, Index paren, Index body, const string& owner,
-                      const Defaults& defaults) const {
+                      const Defaults& defaults, const string& ns = {}) const {
         string s;
         size_t cursor = t[first].begin;
         auto skip = [&](Index a, Index b) {
@@ -455,7 +494,7 @@ class Parser {
             cursor = t[b - 1].end;
         };
         for (Index i = first; i < name; ++i) {
-            if (!owner.empty() && identifier(at(i)) && at(i - 1) != "::" &&
+            if (ns.empty() && !owner.empty() && identifier(at(i)) && at(i - 1) != "::" &&
                 !one(at(i - 1), {".", "->"})) {
                 auto prefix = return_scope(at(i));
                 if (!prefix.empty()) {
@@ -471,6 +510,15 @@ class Parser {
             }
         }
         s += src.substr(cursor, t[name].begin - cursor);
+        // A trailing result type is looked up after the qualified declarator.
+        // This preserves class aliases without guessing the origin of native names.
+        string result;
+        if (!ns.empty()) {
+            result = trim(s);
+            if (result != "auto") s = result.empty() ? "" : "auto ";
+            else result.clear();
+            s += ns + "::";
+        }
         if (!owner.empty()) s += class_path() + "::";
         cursor = t[name].begin;
         const Index close = end[paren] - 1;
@@ -478,7 +526,7 @@ class Parser {
         for (Index i = close + 1; i < body && at(i) != ":"; i = end[i])
             if (one(at(i), {"override", "final"})) skip(i, i + 1);
         s += src.substr(cursor, t[body].begin - cursor);
-        return trim(s);
+        return trim(s) + (result.empty() ? "" : " -> " + result);
     }
 
     // Reparse each declarator with just the common specifiers. Do not copy
@@ -548,7 +596,6 @@ class Parser {
         for (; i < limit && at(i) != ";"; i = end[i]) {
             const auto& token = at(i);
             if (token == "#" || token == "@") fail(i, "unexpected token inside declaration");
-            if (token == "template" && i == first) fail(i, "define templates in native C++ headers");
             if (at(first) == "typedef" || at(first) == "using") continue;
             if (init != none) continue;
             if (paren == none && colon == none) {
@@ -634,12 +681,12 @@ class Parser {
                 d.kind = "local";
                 d.header = slice(first, body) + ";";
                 d.impl = definition(first, name, paren, body, owner, defaults) + " " + slice(body, i);
-            } else if (header_body || (has_auto && !trailing)) {
+            } else if (header_body || (has_auto && !trailing) || (!owner.empty() && p.units[uid].ordered)) {
                 d.header_count = i - first;
                 d.header = all;
             } else {
                 d.header = slice(first, colon == none ? body : colon) + ";";
-                d.impl = definition(first, name, paren, body, owner, defaults) + " " + slice(body, i);
+                d.impl = definition(first, name, paren, body, owner, defaults, d.ns) + " " + slice(body, i);
             }
             // The signature can change when moved out of line. The complete body
             // remains a verbatim suffix, even with braced constructor initializers.
@@ -709,8 +756,40 @@ class Parser {
                 ++i;
                 continue;
             }
+            if (at(i) == "@" && one(at(i+1), {"private_macros", "public_macros"})) {
+                if (!global || at(i+2) != "(") fail(i, "macro blocks require file scope and parentheses");
+                auto& unit = p.units[uid];
+                auto& dest = at(i+1) == "private_macros" ? unit.private_includes : unit.includes;
+                const auto open = i+2, close = end[open]-1;
+                int depth = 0;
+                for (Index j = open+1; j < close; j = end[j]) {
+                    if (at(j) != "#") fail(j, "expected a preprocessor directive inside macro block");
+                    if (one(at(j+1), {"if", "ifdef", "ifndef"})) ++depth;
+                    if (at(j+1) == "endif" && --depth < 0) fail(j, "unmatched #endif in macro block");
+                }
+                if (depth) fail(open, "unterminated #if in macro block");
+                dest.push_back(trim(src.substr(t[open].end, t[close].begin-t[open].end)));
+                i = close+1;
+                continue;
+            }
             if (at(i) == "#") {
-                directive(i, global);
+                const Index first = i;
+                i = end[first];
+                if (at(first+1) == "pragma" && at(first+2) == "once") continue;
+                auto& unit = p.units[uid];
+                if (global && at(first+1) == "include" && !unit.ordered) {
+                    unit.includes.push_back(slice(first, i));
+                } else {
+                    unit.ordered = true;
+                    Decl line;
+                    line.kind = "directive";
+                    line.header = slice(first, i);
+                    line.name = at(first + 1);
+                    line.unit = uid;
+                    line.access = access;
+                    if (owner) owner->members.push_back(std::move(line));
+                    else p.decls.push_back(std::move(line));
+                }
                 continue;
             }
             if (owner && one(at(i), {"public", "private", "protected"}) && at(i + 1) == ":") {
@@ -736,6 +815,14 @@ class Parser {
                 if (!d.attrs.empty()) fail(i, "namespace annotations are unsupported");
                 ++i;
                 string nested = qualified_name(i);
+                if (at(i) == "=") {
+                    const auto start = source_first;
+                    ++i;
+                    qualified_name(i);
+                    if (at(i) != ";") fail(i, "expected ';' after namespace alias");
+                    p.units[uid].includes.push_back(namespace_block(ns, slice(start, ++i)));
+                    continue;
+                }
                 if (at(i) != "{") fail(i, "expected a namespace block");
                 scope(i + 1, end[i] - 1, qualify(ns, nested), nullptr, false);
                 i = end[i];
@@ -744,7 +831,9 @@ class Parser {
             const Index begin = i;
             // Standalone macro invocations have no function declarator. Keep
             // the following access label outside the invocation (e.g. GDCLASS).
-            if (owner && identifier(at(i)) && at(i + 1) == "(" &&
+            if (at(i) == "template") {
+                template_decl(d, i, limit);
+            } else if (owner && identifier(at(i)) && at(i + 1) == "(" &&
                 at(i) != owner->name && at(i) != "explicit" &&
                 at(i).find_first_of("abcdefghijklmnopqrstuvwxyz") == string::npos &&
                 (one(at(end[i + 1]), {"public", "private", "protected", ";"}) ||
@@ -755,7 +844,7 @@ class Parser {
                 d.header = slice(begin, i);
             } else if ((at(i) == "static_assert" && at(i + 1) == "(") ||
                        (owner && at(i) == "friend" && record(at(i + 1)))) {
-                d.kind = "raw";
+                d.kind = at(i) == "friend" ? "friend" : "raw";
                 while (i < limit && at(i) != ";") i = end[i];
                 if (i == limit) fail(begin, "expected ';' after declaration");
                 d.header = slice(begin, ++i);
@@ -765,20 +854,51 @@ class Parser {
                 if (d.kind == "enum" && record(at(i))) ++i;
                 if (!identifier(at(i))) fail(i, "expected a type name");
                 d.name = at(i++);
-                while (i < limit && at(i) != "{" && at(i) != ";") i = end[i];
-                if (i >= limit || at(i) != "{")
-                    fail(first, "expected type body; forward declarations are generated automatically");
-                const auto b = i;
-                i = end[i];
-                if (at(i) != ";") fail(i, "expected ';' after type");
-                ++i;
-                if (d.kind == "enum" || input == Input::host) {
-                    d.header = slice(first, i); // Keep the original host declaration verbatim.
+                if (record(d.kind) && at(i) == ";") {
+                    d.kind = "forward";
+                    d.header = slice(first, ++i);
+                } else if (!owner && record(d.kind) && at(i) == "::") {
+                    // Private nested type defined after its enclosing class.
+                    while (i < limit && at(i) != "{") i = end[i];
+                    if (i >= limit || at(end[i]) != ";") fail(first, "expected nested type body");
+                    i = end[i] + 1;
+                    if (at(first + 4) != "::") {
+                        const auto& nested = at(first + 3);
+                        for (auto& outer : p.decls) {
+                            if (outer.unit != uid || outer.ns != ns || outer.name != d.name ||
+                                !record(outer.kind)) continue;
+                            if (std::none_of(outer.members.begin(), outer.members.end(),
+                                             [&](const Decl& m) { return m.name == nested; })) {
+                                Decl forward;
+                                forward.kind = "forward";
+                                forward.name = nested;
+                                forward.header = d.kind + " " + nested + ";";
+                                forward.access = outer.kind == "class" ? "private" : "public";
+                                forward.unit = uid;
+                                outer.members.insert(outer.members.begin(), std::move(forward));
+                            }
+                            break;
+                        }
+                    }
+                    d.kind = "nested_definition";
+                    d.impl = slice(first, i);
+                    d.name.clear();
                 } else {
-                    d.header_count = b - first;
-                    d.header = slice(first, b);
-                    d.bases = base_specs(first + 2, b, d.kind == "struct");
-                    scope(b + 1, end[b] - 1, ns, &d, false);
+                    while (i < limit && at(i) != "{" && at(i) != ";") i = end[i];
+                    if (i >= limit || at(i) != "{")
+                        fail(first, "expected type body; forward declarations are generated automatically");
+                    const auto b = i;
+                    i = end[i];
+                    if (at(i) != ";") fail(i, "expected ';' after type");
+                    ++i;
+                    if (d.kind == "enum" || input == Input::host) {
+                        d.header = slice(first, i); // Keep the original host declaration verbatim.
+                    } else {
+                        d.header_count = b - first;
+                        d.header = slice(first, b);
+                        d.bases = base_specs(first + 2, b, d.kind == "struct");
+                        scope(b + 1, end[b] - 1, ns, &d, false);
+                    }
                 }
             } else
                 ordinary(d, i, limit, owner ? owner->name : "");
@@ -831,8 +951,10 @@ void Project::index_types(size_t first, Input input) {
     for (size_t i = first; i < decls.size(); ++i) {
         const auto& d = decls[i];
         for (auto ns = d.ns; !ns.empty(); ns = parent_scope(ns)) namespaces.insert(ns);
-        if (!record(d.kind) && d.kind != "enum" && d.kind != "alias") continue;
+        if (!record(d.kind) && d.kind != "enum" && d.kind != "alias" &&
+            d.kind != "template_type") continue;
         auto [iter, ok] = named.emplace(d.key(), i);
+        if (!ok && units[d.unit].ordered && decls[iter->second].unit == d.unit) continue;
         if (!ok) {
             const char* message = input == Input::host ? "duplicate host type " : "duplicate type ";
             error(d.origin(), message + d.key() + " (first defined at " + decls[iter->second].origin() + ")");

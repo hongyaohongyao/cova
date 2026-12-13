@@ -1310,9 +1310,56 @@ struct Verify : cova::Processor {
         self.put("Two.cova", "class Widget {};")
         self.generate(error="duplicat|redef|already defined")
 
-    def test_unsupported_template_definition(self):
-        self.put("Box.cova", "template<class T> struct Box { T value; };")
-        self.generate(error="template")
+    def test_template_types_and_members_in_headers(self):
+        self.put("Box.cova", """template<class T> struct Box { T value; T get() {return value;} };
+            struct Use { template<class T> T twice(T v) {return v+v;} };
+            template<class T> T one(T a) { return a; }""")
+        self.put("main.cpp", "#include <Box.hpp>\nint main(){return Use{}.twice(one(Box<int>{3}.get()))!=6;}")
+        self.generate()
+        self.build_run()
+
+    def test_private_nested_definition_and_friend(self):
+        self.put("Owner.cova", """namespace n {
+            class Owner { friend class Observer;
+                public: int value() { return State{}.n; }
+            };
+            struct Owner::State { int n=9; };
+        }""")
+        self.put("Observer.cova", "namespace n { class Observer { Owner obj; }; }")
+        self.put("main.cpp", "#include <Owner.hpp>\nint main(){return n::Owner{}.value()!=9;}")
+        self.generate()
+        self.build_run()
+
+    def test_namespace_function_dependencies(self):
+        self.put("Blue.cova", "namespace blue { int pick() {return 2;} }")
+        self.put("Red.cova", "namespace red { int pick() {return 3;} }")
+        self.put("Use.cova", "namespace red { int use() {return pick();} }")
+        self.put("main.cpp", "#include <Use.hpp>\nint main(){return red::use()!=3;}")
+        self.generate()
+        cpp = (self.out / "src/Use.cpp").read_text()
+        self.assertNotIn("Blue.hpp", cpp)
+        self.assertIn("red::use()", cpp)
+        self.build_run()
+
+    def test_macro_block_visibility(self):
+        self.put("Secret.hpp", "#define HIDDEN_VALUE 42\n")
+        self.put("Demo.cova", """@public_macros(
+            #include <cstdint>
+            #define VALUE(T) ((T)+1)
+        )
+        @private_macros(
+            #if defined(VALUE)
+            #include "Secret.hpp"
+            #endif
+        )
+        struct Demo { int value() { return VALUE(HIDDEN_VALUE); } };""")
+        self.put("main.cpp", """#include <Demo.hpp>
+        #ifdef HIDDEN_VALUE
+        #error private macro leaked
+        #endif
+        int main(){return Demo{}.value()!=43 || VALUE(2)!=3;}""")
+        self.generate()
+        self.build_run()
 
     def test_nested_class_struct_enum_and_qualified_return(self):
         self.put("Book.cova", """namespace ui {
@@ -1376,8 +1423,38 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
-    def test_unsupported_conditionals(self):
-        self.put("Option.cova", "#if VERSION\nstruct Variant {};\n#endif\n")
+    def test_macro_blocks_inline_and_guarded_definitions(self):
+        self.put("Cfg.cova", """@public_macros(#define BASE(x) ((x)+3))
+            @private_macros(#define OFFSET 2)
+            #define F 1
+            #if F
+            int value() { return BASE(OFFSET); }
+            #else
+            int value() { return 0; }
+            #endif
+            #undef F
+        """)
+        self.put("main.cpp", "#include <Cfg.hpp>\nint main(){return value()!=5;}")
+        self.generate()
+        self.build_run()
+
+    def test_preprocessor_order(self):
+        self.put("Pack.cova", """#define VERSION 1
+            #pragma pack(push, 1)
+            #if VERSION
+            struct Variant { char x; int y; };
+            #else
+            struct Variant { double d; };
+            #endif
+            #pragma pack(pop)
+            #undef VERSION
+        """)
+        self.put("main.cpp", "#include <Pack.hpp>\nint main(){return sizeof(Variant)!=5;}")
+        self.generate()
+        self.build_run()
+
+    def test_unbalanced_conditionals(self):
+        self.put("Option.cova", "#if VERSION\nstruct Variant {};\n")
         self.generate(error="#if|preprocessor|conditional|directive")
 
 

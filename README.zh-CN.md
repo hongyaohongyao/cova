@@ -163,6 +163,32 @@ src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
 
 为处理源文件级别的假循环依赖，生成器可能将类型定义拆到内部 `detail/` 头文件；外部代码应引用公开头。
 
+## 宏、模板与私有依赖
+
+```cpp
+@public_macros(
+    #include <cstdint>
+    #define COVA_WIDTH 32
+)
+@private_macros(
+    #if defined(_WIN32)
+    #include <windows.h>
+    #endif
+    #include <algorithm>
+)
+namespace game {
+    class Buffer {
+        struct State;
+    public:
+        template<class T> T twice(T n) const { return n + n; }
+        int width(int n) const { return (std::min)(COVA_WIDTH, n); }
+    };
+    struct Buffer::State { std::uint32_t size; };
+}
+```
+
+这两种宏块只在文件作用域使用，无需启用 Processor。普通 include 默认公开。公开宏块写入共享头文件，私有宏块只写入当前实现文件。每个宏块中的条件编译指令需要独立闭合。模板保留在头文件中，所依赖的声明也应公开。普通函数定义使用限定名，例如 `auto game::Buffer::width(int n) const -> int`。
+
 ## Processor 与字典注解
 
 | API | 说明 |

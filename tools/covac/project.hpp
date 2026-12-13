@@ -109,6 +109,8 @@ struct Unit {
     string rel; // Relative source path without .cova
     Strings includes;
     vector<Import> imports;
+    Strings private_includes;
+    bool ordered = false;
 };
 struct HostRegistry {
     string source; // Common C++ definitions shared by the host programs.

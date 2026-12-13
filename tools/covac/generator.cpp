@@ -95,7 +95,7 @@ string type_text(const Decl& d) {
     if (!d.inserts.start.empty()) access.clear();
     // A nested name cannot be forward-declared outside its enclosing class.
     for (const auto& m : d.members) {
-        if (!record(m.kind)) continue;
+        if (!record(m.kind) || std::any_of(d.members.begin(), d.members.end(), [&](const Decl& x) { return x.kind == "forward" && x.name == m.name; })) continue;
         if (access != m.access) {
             access = m.access;
             out += access + ":\n";
@@ -128,7 +128,9 @@ class Generator {
     // never mistake a variable for a class.
     std::map<string, size_t> symbols;
     Set short_values;
-    std::map<string, std::set<size_t>> globals, qualified_globals;
+    std::map<string, std::set<size_t>> qualified_globals;
+    std::map<string, size_t> functions;
+    Set function_names;
     std::map<string, Set> mentioned_types;
     std::map<string, string> outputs;
     vector<vector<size_t>> by_unit;
@@ -139,6 +141,7 @@ class Generator {
     // if both kinds of dependency were found in different places.
     void scan(Needs& needs, const Decl& d, const Decl& part, bool impl, bool signature = false,
               const std::map<string, size_t>* initializers = nullptr) const {
+        if (part.kind == "friend" || part.kind == "forward") return;
         std::span<const string> words(part.tokens);
         if (!impl) words = words.first(part.header_count);
         auto word = [&](size_t i) -> string { return i < words.size() ? words[i] : ""; };
@@ -147,15 +150,8 @@ class Generator {
             const auto& id = words[i];
             if (id == "{") ++brace;
             if (id == "}") --brace;
-            if (!initializers && globals.count(id) && (impl || (brace > 0 && word(i + 1) == "("))) {
-                for (auto u : globals.at(id))
-                    if (u != d.unit) needs.functions.insert(u);
-                // Calling a factory can require its return type even if the body
-                // names only the factory (e.g. getPlayer()->update()).
-                if (impl && mentioned_types.count(id))
-                    for (const auto& name : mentioned_types.at(id)) needs.add(name, true);
-            }
-            if (!initializers && !short_types.count(id) && !short_values.count(id)) continue;
+            if (!initializers && !function_names.count(id) && !short_types.count(id) &&
+                !short_values.count(id)) continue;
             if (word(i - 1) == "." || word(i - 1) == "->") continue;
             if (id == part.name && (record(part.kind) || part.kind == "enum") &&
                 (word(i - 1) == "struct" || word(i - 1) == "class" || word(i - 1) == "enum"))
@@ -178,16 +174,26 @@ class Generator {
             }
             if (start && word(start - 1) == "::") raw = "::" + raw;
             if (raw == id && std::any_of(d.members.begin(), d.members.end(), [&](const Decl& m) {
-                    return m.name == id && (record(m.kind) || m.kind == "enum" || m.kind == "alias");
+                    return m.name == id && (record(m.kind) || m.kind == "enum" || m.kind == "forward" || m.kind == "alias");
                 }))
                 continue;
+            if (!initializers && function_names.count(id) &&
+                (impl || (brace > 0 && word(i+1) == "("))) {
+                const auto fn = p.lookup_symbol(raw, d, functions);
+                if (!fn.empty()) {
+                    for (auto u : qualified_globals.at(fn))
+                        if (u != d.unit) needs.functions.insert(u);
+                    if (impl && mentioned_types.count(fn))
+                        for (const auto& type : mentioned_types.at(fn)) needs.add(type, true);
+                }
+            }
             if (initializers) {
                 const auto q = p.lookup_symbol(raw, d, *initializers);
                 if (!q.empty() && q != d.key()) needs.add(q, true);
                 continue;
             }
             const auto q = p.lookup_symbol(raw, d, symbols);
-            if (q.empty()) continue;
+            if (q.empty() || (q == d.key() && d.kind == "template_type")) continue;
             size_t j = i + 1;
             while (word(j) == "const" || word(j) == "volatile") ++j;
             // Both "int T::*" and "T (*callback)(...)" can name an
@@ -228,8 +234,8 @@ class Generator {
     string deps(const Needs& n, size_t unit, bool with_native) const {
         string code;
         for (const auto& s : n.fwd) code += forward(named(s));
-        if (with_native)
-            for (const auto& s : p.units[unit].includes) code += s + "\n";
+        if (with_native && !p.units[unit].includes.empty())
+            code += include(p.units[unit].rel + ".includes.hpp");
         for (const auto& s : n.full) code += include(detail(s));
         for (auto k : n.functions)
             if (k != unit) code += include(p.units[k].rel + ".hpp");
@@ -262,7 +268,7 @@ class Generator {
             if (d.kind != "function" && d.kind != "variable") continue;
             Needs n;
             scan(n, d, d, false);
-            auto& types = mentioned_types[d.name];
+            auto& types = mentioned_types[d.key()];
             types.insert(n.fwd.begin(), n.fwd.end());
             types.insert(n.full.begin(), n.full.end());
         }
@@ -287,6 +293,11 @@ class Generator {
     void render(size_t u) {
         const Unit& unit = p.units[u];
         const auto& indices = by_unit[u];
+        if (!unit.includes.empty()) {
+            string preamble = guard;
+            for (const auto& directive : unit.includes) preamble += directive + "\n";
+            outputs["include/" + unit.rel + ".includes.hpp"] = preamble;
+        }
         // extern declarations do not order dynamic initialization in the .cpp.
         // Emit sorted variables after local prototypes, before bodies using file-local names.
         auto variable = [&](size_t i) {
@@ -308,17 +319,47 @@ class Generator {
             order.push_back(i);
         };
         for (auto i : indices) visit(visit, i);
-        string fwd = guard, api, local, bodies;
+        string fwd = guard, api, local, bodies, private_code;
+        for (const auto& block : unit.private_includes) private_code += block + "\n";
         Needs pub, cpp;
-        for (auto i : order) {
+        for (auto i : indices) {
+            const auto& d = p.decls[i];
+            if (d.kind == "nested_definition") {
+                scan(cpp, d, d, true);
+                local += namespace_block(d.ns, line_directive(d) + d.impl);
+            }
+        }
+        if (!unit.ordered) for (auto i : order) {
             const auto& d = p.decls[i];
             scan(cpp, d, d, true);
             bodies += namespace_block(d.ns, line_directive(d) + function_text(d, true)) + "\n";
         }
         for (auto i : indices) {
             const auto& d = p.decls[i];
-            if (record(d.kind)) fwd += forward(d);
-            if (symbols.count(d.key()) && symbols.at(d.key()) == i) {
+            if (d.kind == "nested_definition") continue;
+            if (d.kind == "forward" && !unit.ordered) {
+                fwd += namespace_block(d.ns, d.header);
+                continue;
+            }
+            if (d.kind == "directive") {
+                api += d.header + "\n";
+                // A local #define may be undefined again by the end of the header.
+                // Replay the same conditions when emitting out-of-line definitions.
+                if (d.name.starts_with("if") || d.name.starts_with("el") ||
+                    d.name == "endif" || d.name == "define" || d.name == "undef")
+                    bodies += d.header + "\n";
+                continue;
+            }
+            if (record(d.kind) && !unit.ordered) fwd += forward(d);
+            if (unit.ordered && d.kind != "local") {
+                if (symbols.count(d.key())) {
+                    const auto& n = graph.at(d.key());
+                    for (const auto& key : n.full) if (named(key).unit != u) pub.add(key, true);
+                    for (const auto& key : n.fwd) if (named(key).unit != u) pub.add(key, false);
+                    outputs["include/" + detail(d.key())] = guard + include(unit.rel + ".hpp");
+                } else scan(pub, d, d, false);
+                api += namespace_block(d.ns, type_text(d));
+            } else if (symbols.count(d.key()) && symbols.at(d.key()) == i) {
                 const auto& n = graph.at(d.key());
                 pub.add(d.key(), true);
                 for (auto& key : n.fwd) cpp.add(key, true);
@@ -336,12 +377,13 @@ class Generator {
                 for (const auto& m : x.members) self(self, m);
                 if (x.impl.empty()) return;
                 scan(cpp, d, x, true);
-                bodies += namespace_block(d.ns, line_directive(x) + function_text(x, true)) + "\n";
+                const bool qualified = x.kind == "function" || x.kind == "method";
+                bodies += namespace_block(qualified ? "" : d.ns, line_directive(x) + function_text(x, true)) + "\n";
             };
-            if (!variable(i)) define(define, d);
+            if (unit.ordered || !variable(i)) define(define, d);
         }
         string head = guard;
-        if (!indices.empty()) {
+        if (!indices.empty() || !unit.includes.empty()) {
             for (auto& imp : unit.imports) {
                 auto q = p.import_target(imp);
                 if (symbols.count(q)) pub.add(q, !record(named(q).kind));
@@ -352,7 +394,7 @@ class Generator {
             head += include(unit.rel + ".fwd.hpp") + deps(pub, u, true) + imports(u) + "\n" + api;
         }
         for (auto& k : pub.full) cpp.full.erase(k);
-        string impl = banner + include(unit.rel + ".hpp") + deps(cpp, u, false) + "\n" +
+        string impl = banner + include(unit.rel + ".hpp") + private_code + deps(cpp, u, false) + "\n" +
                       imports(u, true) + local + bodies;
         outputs["include/" + unit.rel + ".fwd.hpp"] = fwd;
         outputs["include/" + unit.rel + ".hpp"] = head;
@@ -365,8 +407,9 @@ public:
         for (size_t i = 0; i < p.decls.size(); ++i) {
             auto& d = p.decls[i];
             by_unit[d.unit].push_back(i);
-            if (d.kind == "function") {
-                globals[d.name].insert(d.unit);
+            if (d.kind == "function" || (d.kind == "template" && !d.name.empty())) {
+                function_names.insert(d.name);
+                functions.emplace(d.key(), i);
                 qualified_globals[d.key()].insert(d.unit);
             }
             if (p.named.count(d.key())) short_types.insert(d.name);
