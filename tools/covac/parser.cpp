@@ -34,13 +34,16 @@ class Parser {
     vector<Index> end;
     Index count;
     vector<const Decl*> classes;
-    Index directive_end(Index start, bool in_block) const {
+    Index directive_end(Index start, const string& block) const {
         Index i = start + 1;
-        int parens = 0;
+        int nested = 0;
+        const string close = block == "(" ? ")" : "}";
         while (i < count && (t[i].line == t[i - 1].line || at(i - 1) == "\\")) {
-            if (in_block && at(i) == ")" && !parens) break;
-            if (at(i) == "(") ++parens;
-            if (at(i) == ")") --parens;
+            if (!block.empty()) {
+                if (at(i) == close && !nested) break;
+                if (at(i) == block) ++nested;
+                if (at(i) == close) --nested;
+            }
             ++i;
         }
         return i;
@@ -88,8 +91,8 @@ class Parser {
                 }
                 const bool macro_block = !stack.empty() && stack.back() >= 2 &&
                     at(stack.back() - 2) == "@" &&
-                    one(at(stack.back() - 1), {"private_macros", "public_macros"});
-                end[i] = directive_end(i, macro_block);
+                    one(at(stack.back() - 1), {"private", "public"});
+                end[i] = directive_end(i, macro_block ? at(stack.back()) : "");
                 i = end[i] - 1;
                 continue;
             }
@@ -748,6 +751,19 @@ class Parser {
         }
     }
 
+    void validate_block(Index open, Index close) const {
+        int depth = 0;
+        for (Index j = open + 1; j < close; ++j) {
+            if (at(j) != "#") continue;
+            if (one(at(j + 1), {"if", "ifdef", "ifndef"})) ++depth;
+            if (one(at(j + 1), {"else", "elif", "endif"}) && !depth)
+                fail(j, "unmatched conditional in visibility block");
+            if (at(j + 1) == "endif") --depth;
+            j = end[j] - 1;
+        }
+        if (depth) fail(open, "unterminated conditional in visibility block");
+    }
+
     void scope(Index i, Index limit, const string& ns, Decl* owner, bool global) {
         if (owner) classes.push_back(owner);
         string access = owner && owner->kind == "class" ? "private" : "public";
@@ -756,35 +772,38 @@ class Parser {
                 ++i;
                 continue;
             }
-            // Keep implementation-only C++ in the same ordered stream as
-            // private directives. Never publish its names in the project index.
-            const bool private_block = at(i) == "@" && at(i + 1) == "private" && at(i + 2) == "{";
+            const bool visibility = at(i) == "@" && one(at(i + 1), {"public", "private"}) &&
+                                    at(i + 2) == "{";
             const bool anonymous = at(i) == "namespace" && at(i + 1) == "{";
-            if (private_block || anonymous) {
+            if (visibility || anonymous) {
                 if (owner || input == Input::host)
-                    fail(i, "implementation blocks require file or namespace scope");
+                    fail(i, "visibility blocks require file or namespace scope");
                 const Index open = i + (anonymous ? 1 : 2);
                 const Index close = end[open] - 1;
-                auto code = anonymous ? slice(i, close + 1)
-                                      : src.substr(t[open].end, t[close].begin - t[open].end);
-                p.units[uid].implementation_preamble.push_back(namespace_block(ns, code));
-                i = close + 1;
-                continue;
-            }
-            if (at(i) == "@" && one(at(i+1), {"private_macros", "public_macros"})) {
-                if (!global || at(i+2) != "(") fail(i, "macro blocks require file scope and parentheses");
                 auto& unit = p.units[uid];
-                auto& dest = at(i+1) == "private_macros" ? unit.implementation_preamble : unit.includes;
-                const auto open = i+2, close = end[open]-1;
-                int depth = 0;
-                for (Index j = open+1; j < close; j = end[j]) {
-                    if (at(j) != "#") fail(j, "expected a preprocessor directive inside macro block");
-                    if (one(at(j+1), {"if", "ifdef", "ifndef"})) ++depth;
-                    if (at(j+1) == "endif" && --depth < 0) fail(j, "unmatched #endif in macro block");
+                if (anonymous) {
+                    unit.implementation_preamble.push_back(namespace_block(ns, slice(i, close + 1)));
+                } else {
+                    validate_block(open, close);
+                    if (at(i + 1) == "private") {
+                        // Preserve helper code, macros and includes in their original order.
+                        const auto body = src.substr(t[open].end, t[close].begin - t[open].end);
+                        unit.implementation_preamble.push_back(namespace_block(ns, body));
+                    } else {
+                        // Public declarations participate in ordinary symbol resolution.
+                        // Only a complete leading directive group may be hoisted.
+                        Index begin = open + 1;
+                        int depth = 0;
+                        for (Index j = begin; global && j < close && at(j) == "#"; j = end[j]) {
+                            if (one(at(j + 1), {"if", "ifdef", "ifndef"})) ++depth;
+                            if (at(j + 1) == "endif") --depth;
+                            if (!depth) begin = end[j];
+                        }
+                        if (begin > open + 1) unit.includes.push_back(slice(open + 1, begin));
+                        if (begin < close) scope(begin, close, ns, nullptr, global);
+                    }
                 }
-                if (depth) fail(open, "unterminated #if in macro block");
-                dest.push_back(trim(src.substr(t[open].end, t[close].begin-t[open].end)));
-                i = close+1;
+                i = close + 1;
                 continue;
             }
             if (at(i) == "#") {

@@ -1343,9 +1343,9 @@ struct Verify : cova::Processor {
 
     def test_private_helpers_and_anonymous_namespaces(self):
         for unit, value in [("First", 3), ("Second", 7)]:
-            self.put(unit + ".cova", """@private_macros(
+            self.put(unit + ".cova", """@private {
                 #define SCALE(x) ((x) * 2)
-            )
+            }
             namespace app {
                 namespace { int hidden() { return SCALE(NUM); } }
                 @private {
@@ -1354,9 +1354,9 @@ struct Verify : cova::Processor {
                 }
                 int UNIT() { return helper(); }
             }
-            @private_macros(
+            @private {
                 #undef SCALE
-            )
+            }
             """.replace("NUM", str(value)).replace("UNIT", unit))
         self.put("main.cpp", """#include <First.hpp>
             #include <Second.hpp>
@@ -1370,21 +1370,60 @@ struct Verify : cova::Processor {
             self.assertNotRegex(header.read_text(), "hidden|Alias|helper|SCALE")
         self.build_run()
 
+    def test_private_directives_and_helpers_share_scope(self):
+        self.put("Local.cova", """@private {
+            #define INIT(x) {x}
+            #if defined(INIT)
+            namespace { int helper() { int v[] = INIT(17); return v[0]; } }
+            #endif
+            #undef INIT
+        }
+        int read_local() { return helper(); }""")
+        self.put("main.cpp", "#include <Local.hpp>\nint main(){return read_local()!=17;}")
+        self.generate()
+        self.build_run()
+        self.put("Local.cova", "@private {\n#if 1\n}\n#endif\n")
+        self.generate(error="conditional")
+
     def test_private_block_rejects_class_scope(self):
         self.put("Bad.cova", "struct A { @private { int hidden; } };")
         self.generate(error="file or namespace scope")
 
+    def test_public_declarations_and_private_helpers(self):
+        self.put("Api.cova", """@public {
+            #include <cstdint>
+            #define DEFAULT_VALUE 6
+            namespace api {
+                class Reader { public: std::int32_t read() const { return local(); } };
+            }
+        }
+        @private {
+            #define ADD 3
+            namespace api { namespace { int local() { return DEFAULT_VALUE + ADD; } } }
+        }
+        namespace api { @public { int read() { return Reader{}.read(); } } }
+        """)
+        self.put("main.cpp", """#include <Api.hpp>
+            #ifdef ADD
+            #error private macro leaked
+            #endif
+            int main() { return api::read() != 9; }""")
+        self.generate()
+        for header in (self.out / "include").rglob("*.hpp"):
+            self.assertNotIn("local()", header.read_text())
+        self.build_run()
+
     def test_macro_block_visibility(self):
         self.put("Secret.hpp", "#define HIDDEN_VALUE 42\n")
-        self.put("Demo.cova", """@public_macros(
+        self.put("Demo.cova", """@public {
             #include <cstdint>
             #define VALUE(T) ((T)+1)
-        )
-        @private_macros(
+        }
+        @private {
             #if defined(VALUE)
             #include "Secret.hpp"
             #endif
-        )
+        }
         struct Demo { int value() { return VALUE(HIDDEN_VALUE); } };""")
         self.put("main.cpp", """#include <Demo.hpp>
         #ifdef HIDDEN_VALUE
@@ -1457,8 +1496,8 @@ struct Verify : cova::Processor {
         self.build_run()
 
     def test_macro_blocks_inline_and_guarded_definitions(self):
-        self.put("Cfg.cova", """@public_macros(#define BASE(x) ((x)+3))
-            @private_macros(#define OFFSET 2)
+        self.put("Cfg.cova", """@public { #define BASE(x) ((x)+3) }
+            @private { #define OFFSET 2 }
             #define F 1
             #if F
             int value() { return BASE(OFFSET); }
