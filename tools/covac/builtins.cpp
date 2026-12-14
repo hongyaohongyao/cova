@@ -26,8 +26,13 @@ struct Projection {
             tree.tags.push_back(id);
         if (parent && ts_node_is_named(n)) {
             auto found = subjects.find(begin);
-            if (found != subjects.end() && !found->second)
-                found->second = id;
+            if (found != subjects.end()) {
+                // Nested types are wrapped in a field declaration with the same start.
+                auto wrapper = ts_node_parent(n);
+                if (!found->second || (ts_node_symbol(wrapper) == symbol("field_declaration") &&
+                    ts_node_is_null(field(wrapper, "declarator")) && ts_node_eq(n, field(wrapper, "type"))))
+                    found->second = id;
+            }
         }
         if (ts_tree_cursor_goto_first_child(&cursor)) {
             do {
@@ -39,6 +44,9 @@ struct Projection {
     }
 };
 Node target(Node tag) {
+    auto parent = ts_node_parent(tag);
+    if (ts_node_symbol(parent) == symbol("annotation_block"))
+        return parent;
     auto n = ts_node_next_named_sibling(tag);
     while (!ts_node_is_null(n) && (ts_node_is_extra(n) || ts_node_symbol(n) == symbol("annotation")))
         n = ts_node_next_named_sibling(n);
@@ -51,35 +59,52 @@ void apply_patch(Context &c, uint32_t begin, const Patch &patch) {
     if (it == c.tags.end() || ts_node_start_byte(*it) != begin)
         error(c.syntax.file, "invalid annotation handle");
     auto tag = *it;
-    if (patch.kind == 'A' || patch.kind == 'B') {
+    if (patch.kind == 'B' || patch.kind == 'A' || patch.kind == 'E') {
         auto n = target(tag);
         if (ts_node_is_null(n))
             error(c.syntax.where(tag), "annotation needs a subject");
-        c.actions[ts_node_start_byte(n)].push_back([kind = patch.kind, code = patch.code](Decl &d) {
-            (kind == 'B' ? d.inserts.before : d.inserts.after).push_back(code);
-        });
-        return;
-    }
-    if (patch.kind == 'E') {
-        auto block = ts_node_parent(tag);
-        if (ts_node_symbol(block) != symbol("annotation_block") || !c.directives.contains(begin))
-            error(c.syntax.where(tag), "unmatched directive close");
-        auto body = field(block, "body");
-        c.replace(ts_node_child(body, ts_node_child_count(body) - 1), "\n" + patch.code + "\n");
-        if (!patch.code.empty()) c.closes.emplace(begin, patch.code);
+        auto &layers = c.layers[ts_node_start_byte(n)][begin];
+        if (patch.kind == 'B') layers.push_back({patch.code, {}, false});
+        else {
+            if (layers.empty()) error(c.syntax.where(tag), "unmatched wrap");
+            layers.back().after = patch.code;
+            layers.back().joins_next = patch.kind == 'E';
+        }
         return;
     }
     if (!c.directives.insert(begin).second)
         error(c.syntax.where(tag), "duplicate directive");
     if (patch.kind == 'H')
         c.public_includes.insert(begin);
-    auto block = ts_node_parent(tag);
-    if (patch.kind == 'P' && ts_node_symbol(block) == symbol("annotation_block")) {
-        auto body = field(block, "body");
-        c.replace(tag, "\n" + patch.code + "\n");
-        c.replace(ts_node_child(body, 0), "");
-    } else {
-        c.replace(tag, patch.code);
+    c.replace(tag, patch.code);
+}
+// Retained function bodies and implementation-only sections are source slices.
+// Materialize their block boundaries from the same wraps as structured declarations.
+void bind_wraps(Context &c) {
+    for (auto &[pos, tags] : c.layers) {
+        auto &wrap = c.wraps[pos];
+        for (auto &[_, layers] : tags)
+            for (auto &layer : layers) {
+                wrap.before.push_back(layer.before);
+                wrap.after.insert(wrap.after.begin(), layer.after);
+                wrap.joins_next |= layer.joins_next;
+            }
+    }
+    auto lines = [](const Strings &parts) {
+        string out = "\n";
+        for (auto &part : parts) if (!part.empty()) out += part + "\n";
+        return out;
+    };
+    for (auto &item : c.subjects) {
+        if (ts_node_symbol(item.node) != symbol("annotation_block")) continue;
+        auto pos = ts_node_start_byte(item.node);
+        if (c.implementation_scopes.contains(pos)) continue;
+        auto body = field(item.node, "body");
+        if (!c.wraps.contains(pos))
+            error(c.syntax.where(item.node), "annotation needs a subject or a block processor");
+        const auto &wrap = c.wraps.at(pos);
+        c.replace(ts_node_child(body, 0), lines(wrap.before));
+        c.replace(ts_node_child(body, ts_node_child_count(body) - 1), lines(wrap.after));
     }
 }
 void expand(Context &c, string *snapshot) {
@@ -95,6 +120,7 @@ void expand(Context &c, string *snapshot) {
     auto cursor = ts_tree_cursor_new(c.syntax.root());
     projection.visit(cursor);
     ts_tree_cursor_delete(&cursor);
+    const auto processors = cova::detail::processorList();
     std::map<uint32_t, Attachment *> subjects;
     for (auto &s : c.subjects)
         subjects.emplace(ts_node_start_byte(s.node), &s);
@@ -105,14 +131,20 @@ void expand(Context &c, string *snapshot) {
         if (found != subjects.end())
             tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);
         const auto name = c.name(tag);
-        // The snapshot index must allow alternative definitions before the processor round.
-        if (cova::detail::DirectiveProcessor::positions().count(name)) {
-            c.branches.insert(ts_node_start_byte(tag));
-            if (snapshot) c.conditional_snapshot = true;
+        using Role = cova::detail::AnnotationRole;
+        auto role = Role::Attribute;
+        for (const auto &processor : processors) {
+            role = processor.role(name);
+            if (role != Role::Attribute) break;
         }
-        if (cova::detail::ObjectMacroProcessor::supports(name))
-            c.branches.insert(ts_node_start_byte(tag));
-        if (!cova::detail::syntaxAnnotation(name)) {
+        if (role == Role::Implementation)
+            c.implementation_scopes.insert(ts_node_start_byte(tag));
+        if (role == Role::Alternatives && (snapshot || (!ts_node_is_null(n) &&
+                ts_node_symbol(n) != symbol("annotation_block"))))
+            c.ordered_snapshot = true;
+        if (!ts_node_is_null(n) && ts_node_symbol(n) == symbol("annotation_block"))
+            continue;
+        if (role == Role::Attribute) {
             if (found == subjects.end())
                 error(c.syntax.where(tag), "annotation needs a subject");
             found->second->attributes.push_back(tag);
@@ -125,7 +157,7 @@ void expand(Context &c, string *snapshot) {
     } else {
         cova::Context ctx(c.syntax.file, project);
         try {
-            for (const auto &entry : cova::detail::processorList())
+            for (const auto &entry : processors)
                 entry.invoke(ctx);
         } catch (const std::exception &e) {
             error(c.syntax.file, e.what());
@@ -135,6 +167,7 @@ void expand(Context &c, string *snapshot) {
             apply_patch(c, uint32_t(offset), {emission.target, emission.code, emission.kind});
         }
     }
+    if (!snapshot) bind_wraps(c);
     for (auto tag : c.tags)
         if (!c.directives.contains(ts_node_start_byte(tag)))
             c.replace(tag, "");

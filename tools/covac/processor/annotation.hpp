@@ -451,20 +451,12 @@ public:
         auto line = "#include <" + path + ">";
         patches_.push_back({'H', key(tag), line});
     }
-    void directive(CstNode tag, std::string code, bool last = false) {
+    void directive(CstNode tag, std::string code) {
         patches_.push_back({'P', key(tag), std::move(code)});
-        if (tag.parent().type() == "annotation_block")
-            patches_.push_back({'E', key(tag), last ? "#endif" : ""});
     }
-    void directiveBlock(CstNode tag, std::string opening, std::string closing) {
-        if (tag.parent().type() != "annotation_block")
-            error(tag, "expected a directive block");
-        patches_.push_back({'P', key(tag), std::move(opening)});
-        patches_.push_back({'E', key(tag), std::move(closing)});
-    }
-    void wrap(CstNode tag, std::string before, std::string after) {
+    void wrap(CstNode tag, std::string before, std::string after, bool joinsNext = false) {
         patches_.push_back({'B', key(tag), std::move(before)});
-        patches_.push_back({'A', key(tag), std::move(after)});
+        patches_.push_back({joinsNext ? 'E' : 'A', key(tag), std::move(after)});
     }
     [[noreturn]] void error(CstNode tag, const std::string& message) const {
         error("CST " + key(tag) + " " + message);
@@ -544,10 +536,14 @@ void invokeProcessor(Context& ctx) {
     static_cast<ProcessorBase&>(instance).process(ctx);
 }
 
+// Snapshot policy is metadata, never a second invocation of process().
+enum class AnnotationRole { Attribute, Syntax, Implementation, Alternatives };
+using RoleLookup = AnnotationRole (*)(const std::string&);
 struct ProcessorEntry {
     std::size_t source;
     std::string name;
     void (*invoke)(Context&);
+    RoleLookup role;
 };
 inline std::vector<ProcessorEntry>& entries() {
     static std::vector<ProcessorEntry> list;
@@ -555,8 +551,9 @@ inline std::vector<ProcessorEntry>& entries() {
 }
 
 struct Registration {
-    Registration(std::size_t source, const char* name, void (*invoke)(Context&)) {
-        entries().push_back({source, name, invoke});
+    static AnnotationRole attribute(const std::string&) { return AnnotationRole::Attribute; }
+    Registration(std::size_t source, const char* name, void (*invoke)(Context&), RoleLookup role = &attribute) {
+        entries().push_back({source, name, invoke, role});
     }
 };
 
@@ -572,7 +569,7 @@ constexpr std::size_t registrationSource = COVA_SOURCE_INDEX;
 
 template<class T>
 struct AutoRegistration : Registration {
-    AutoRegistration() : Registration(registrationSource, typeid(T).name(), &invokeProcessor<T>) {}
+    AutoRegistration() : Registration(registrationSource, typeid(T).name(), &invokeProcessor<T>, &T::covaAnnotationRole) {}
     static AutoRegistration instance;
 };
 template<class T>
@@ -595,6 +592,9 @@ inline std::vector<ProcessorEntry> processorList() {
 
 template<class T>
 struct Processor : ProcessorBase {
+    static detail::AnnotationRole covaAnnotationRole(const std::string&) {
+        return detail::AnnotationRole::Attribute;
+    }
 private:
     // Force registration even when no user code constructs T. The callback
     // instantiates T only when the runner dispatches it.

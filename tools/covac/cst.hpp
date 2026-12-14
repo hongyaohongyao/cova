@@ -58,11 +58,12 @@ class Context {
     Tree syntax;
     vector<Attachment> subjects;
     vector<Node> tags;
-    bool conditional_snapshot = false;
-    std::set<size_t> public_includes, directives, branches;
-    std::map<size_t, string> closes;
-    // Actions run when the corresponding declaration has been materialized.
-    std::map<size_t, vector<std::function<void(Decl &)>>> actions;
+    bool ordered_snapshot = false;
+    std::set<size_t> public_includes, directives, implementation_scopes;
+    // Key wraps by tag position so nesting is independent of processor registration order.
+    struct Layer { string before, after; bool joins_next = false; };
+    std::map<size_t, std::map<size_t, vector<Layer>>> layers;
+    std::map<size_t, Subject::Wrap> wraps;
     vector<Edit> edits;
     // CST coordinates always refer to the input. Only emitted text grows.
     std::map<size_t, size_t> growth;
@@ -147,6 +148,7 @@ class Context {
                                                              {symbol("preproc_include"), reject}};
 };
 
+void bind_wraps(Context &);
 void expand(Context &, string *snapshot);
 void apply_patch(Context &, uint32_t, const Patch &);
 } // namespace covac::cst

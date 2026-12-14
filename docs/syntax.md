@@ -116,6 +116,22 @@ struct Data { std::uint32_t id; };
 
 Processor 在块前生成 `#define`，块后生成对应的 `#undef`。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留宏边界。私有块只写入实现文件。退出时不恢复同名宏的旧值，外部可能已定义时请用 `#ifndef` 保护。单独的 `#undef(NAME)` 用于清理外部头引入的宏。
 
+### 主体包裹与拆分
+
+块、类和结构体都能作为包裹目标。相邻的多层注解按源码顺序进入，按相反顺序退出。
+
+```cpp
+#if(defined(_WIN32))
+#define(VERSION, 2)
+class Player {
+public:
+    int version() { return VERSION; }
+    int next() { return VERSION + 1; }
+};
+```
+
+处理器通过 ctx.wrap(tag, before, after) 提交一次包裹。头文件保留类声明，实现文件把同一个类投影成匿名分组，两个方法共用一组包裹，不额外生成花括号。没有实现时，整个分组从实现文件裁剪。连续条件分支作为整体裁剪，保留必要的空分支。自定义处理器通过 tag.subject() 获取同一目标。
+
 ## Processors · 注解
 
 在 `src/annotation` 下新建原生 C++ 文件，例如 `Inspect.cpp`。使用 `#include <annotation.hpp>`，直接继承 `cova::Processor<Inspect>`。类定义会触发静态注册，无需额外宏或实例。可以在同一个文件中定义多个处理器。普通辅助类无需继承任何接口。需要共享抽象基类时，可写 `template<class T> struct Pass : cova::Processor<T> {};`，然后让具体类继承 `Pass<自己的类名>`。共享声明请放在 C++ 头文件中。旧的 `.cova` 处理器输入会报错。

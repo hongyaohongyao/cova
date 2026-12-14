@@ -91,6 +91,56 @@ string declaration_text(const Decl &d, const string &text, const string &indent 
     return out;
 }
 
+// Non-owning output projection. A class becomes a transparent group in the
+// implementation tree, with one shared envelope around all its definitions.
+struct ProjectedSubject {
+    Kind kind = Kind::Block;
+    const Subject *origin = nullptr;
+    string text;
+    vector<ProjectedSubject> children;
+
+    ProjectedSubject &scope(const Subject *block) {
+        if (!block) return *this;
+        auto &parent = scope(block->parent_block.get());
+        if (parent.children.empty() || parent.children.back().origin != block)
+            parent.children.push_back({Kind::Block, block});
+        return parent.children.back();
+    }
+    ProjectedSubject &append(const Subject &s, bool implementation = false) {
+        auto &parent = scope(s.parent_block.get());
+        const auto k = implementation && record(s.kind) ? Kind::AnonymousBlock : s.kind;
+        parent.children.push_back({k, &s});
+        return parent.children.back();
+    }
+    string contents() const {
+        string result = text;
+        // Connected siblings (e.g. alternate branches) form a single unit
+        // for pruning. An empty first arm must still guard a live second arm.
+        for (size_t i = 0; i < children.size();) {
+            string group;
+            bool live = false;
+            do {
+                const auto &node = children[i++];
+                const auto &wrap = node.origin->wrap;
+                auto body = node.contents();
+                live |= !body.empty();
+                group += snippets(wrap.before) + body + snippets(wrap.after);
+                if (!wrap.joins_next) break;
+            } while (i < children.size());
+            if (live) result += group;
+        }
+        return result;
+    }
+};
+void project_definition(ProjectedSubject &parent, const Subject &s, const Name &ns) {
+    auto &node = parent.append(s, true);
+    for (const auto &m : s.members)
+        project_definition(node, m, ns);
+    if (s.impl.empty()) return;
+    const bool qualified = s.kind == Kind::Function || s.kind == Kind::Method;
+    node.text = namespace_block(qualified ? Name{} : ns, line_directive(s) + function_text(s, true)) + "\n";
+}
+
 string type_text(const Decl &d) {
     if (!record(d.kind))
         return declaration_text(d, d.header);
@@ -112,18 +162,22 @@ string type_text(const Decl &d) {
         }
         out += "    " + spelling(m.kind) + " " + m.name + ";\n";
     }
+    ProjectedSubject members;
     for (const auto &m : d.members) {
+        auto &part = members.append(m).text;
+        if (m.kind == Kind::Block) continue;
         if (access != m.access) {
             access = m.access;
-            out += access + ":\n";
+            part += access + ":\n";
         }
         if (record(m.kind))
-            out += "    " + type_text(m) + "\n";
+            part += "    " + type_text(m) + "\n";
         else
-            out += declaration_text(m, function_text(m, false, "    "), "    ") + "\n";
-        if (!m.inserts.after.empty() || m.kind == Kind::Macro)
+            part += declaration_text(m, function_text(m, false, "    "), "    ") + "\n";
+        if (m.parent_block || !m.wrap.after.empty() || !m.inserts.after.empty() || m.kind == Kind::Macro)
             access.clear();
     }
+    out += members.contents();
     out += snippets(d.inserts.end, "    ") + "};";
     return declaration_text(d, out);
 }
@@ -497,64 +551,46 @@ class OutputPlan {
                 implementation = true;
                 bodies += namespace_block(d.ns, line_directive(d) + function_text(d, true)) + "\n";
             }
+        ProjectedSubject declarations, definitions;
         for (auto i : indices) {
             const auto &d = p.decls[i];
+            auto &header = declarations.append(d).text;
             if (auto pos = in_place.find(i); pos != in_place.end()) {
-                api += pos->second;
+                header += pos->second;
                 in_place.erase(pos);
             }
-            if (d.kind == Kind::Nested)
-                continue;
+            if (d.kind == Kind::Nested) continue;
             if (d.kind == Kind::Forward && !ordered) {
                 fwd += namespace_block(d.ns, d.header);
                 continue;
             }
             if (d.kind == Kind::Directive) {
-                api += d.header + "\n";
-                if (d.replay_directive)
-                    bodies += d.header + "\n";
-                continue;
-            }
-            if (record(d.kind) && !ordered)
-                fwd += forward(d);
-            if (ordered && d.kind != Kind::Local) {
-                if (plan.types.contains(i)) {
-                    outputs["include/" + detail(d)] = guard + include(unit.rel + ".hpp");
+                header += d.header + "\n";
+            } else if (d.kind != Kind::Block) {
+                if (record(d.kind) && !ordered)
+                    fwd += forward(d);
+                if (ordered && d.kind != Kind::Local) {
+                    if (plan.types.contains(i))
+                        outputs["include/" + detail(d)] = guard + include(unit.rel + ".hpp");
+                    header += namespace_block(d.ns, type_text(d));
+                } else if (plan.types.contains(i)) {
+                    const auto &n = graph.at(d.key());
+                    ProjectedSubject detailTree;
+                    detailTree.append(d).text = namespace_block(d.ns, type_text(d));
+                    outputs["include/" + detail(d)] = guard + include(unit.rel + ".fwd.hpp") +
+                        deps(n, u, true) + imports(u) + "\n" + detailTree.contents();
+                } else if (d.kind == Kind::Local) {
+                    if (!d.header.empty()) local += namespace_block(d.ns, d.header);
+                } else {
+                    header += namespace_block(d.ns, declaration_text(d, function_text(d, false)));
                 }
-                api += namespace_block(d.ns, type_text(d));
-            } else if (plan.types.contains(i)) {
-                const auto &n = graph.at(d.key());
-
-                string content = guard + include(unit.rel + ".fwd.hpp") + deps(n, u, true) + imports(u) + "\n" +
-                                 namespace_block(d.ns, type_text(d));
-                outputs["include/" + detail(d)] = content;
-            } else if (d.kind == Kind::Local) {
-                if (!d.header.empty())
-                    local += namespace_block(d.ns, d.header);
-            } else {
-
-                api += namespace_block(d.ns, declaration_text(d, function_text(d, false)));
             }
-            auto define = [&](auto &&self, const Decl &x) -> void {
-                if (x.kind == Kind::Directive) {
-                    if (x.replay_directive)
-                        bodies += x.header + "\n";
-                    return;
-                }
-                for (const auto &m : x.members)
-                    self(self, m);
-                if (x.impl.empty())
-                    return;
-                implementation = true;
-
-                const bool qualified = x.kind == Kind::Function || x.kind == Kind::Method;
-                bodies +=
-                    namespace_block(qualified ? Name{} : d.ns, line_directive(x) + function_text(x, true)) +
-                    "\n";
-            };
             if (ordered || !plan.variables.contains(i))
-                define(define, d);
+                project_definition(definitions, d, d.ns);
         }
+        api += declarations.contents();
+        bodies += definitions.contents();
+        implementation |= !bodies.empty();
         string head = guard;
         if (!indices.empty() || !unit.includes.empty() || !unit.imports.empty()) {
             for (const auto &[_, text] : in_place)

@@ -42,6 +42,8 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 5. **Resolve dependencies and emit C++**. Resolve structural references and imports, sort definitions, then emit public and forward headers, implementation files and internal type headers.
 6. **Compile and link** generated and handwritten C++ with the native toolchain. Processor objects stay on the host.
 
+Subject scopes retain their parent and wrap layers independently of the declaration indexes used for lookup. Both outputs project these same origins. A record owns its members in the declaration projection and becomes an anonymous, brace-free container in the implementation projection. Connected siblings are pruned together. Wrappers are ordered by source offset, so the order of processor registration does not determine nesting. Retained inline bodies and implementation-only source slices use the same layers at their CST boundaries. No processor runs during projection.
+
 Generated text can be inspected under the build tree. A Processor submitting `insertCpp()` raw fragments is responsible for ensuring they form valid C++ and have the necessary includes; raw fragments do not acquire special language semantics.
 
 ## Adding a rule

@@ -5,6 +5,9 @@
 namespace cova {
 namespace detail {
 struct IncludeProcessor final : Processor<IncludeProcessor> {
+    static AnnotationRole covaAnnotationRole(const std::string &name) {
+        return name == "include" ? AnnotationRole::Syntax : AnnotationRole::Attribute;
+    }
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("include")) {
             auto args = tag.arguments();
@@ -20,6 +23,9 @@ struct IncludeProcessor final : Processor<IncludeProcessor> {
     }
 };
 struct PrivateScopeProcessor final : Processor<PrivateScopeProcessor> {
+    static AnnotationRole covaAnnotationRole(const std::string &name) {
+        return name == "private_scope" ? AnnotationRole::Implementation : AnnotationRole::Attribute;
+    }
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("private_scope"))
             if (tag.parent().type() != "annotation_block" || !tag.arguments().empty())
@@ -27,6 +33,9 @@ struct PrivateScopeProcessor final : Processor<PrivateScopeProcessor> {
     }
 };
 struct PackProcessor final : Processor<PackProcessor> {
+    static AnnotationRole covaAnnotationRole(const std::string &name) {
+        return name == "Pack" ? AnnotationRole::Syntax : AnnotationRole::Attribute;
+    }
     void process(Context &ctx) override {
         const std::set<std::string> sizes = {"1", "2", "4", "8", "16"};
         for (auto tag : ctx.annotations("Pack")) {
@@ -43,6 +52,9 @@ struct PackProcessor final : Processor<PackProcessor> {
     }
 };
 struct ObjectMacroProcessor final : Processor<ObjectMacroProcessor> {
+    static AnnotationRole covaAnnotationRole(const std::string &name) {
+        return supports(name) ? AnnotationRole::Syntax : AnnotationRole::Attribute;
+    }
     static bool supports(const std::string &name) {
         return name == "define" || name == "undef";
     }
@@ -55,7 +67,10 @@ struct ObjectMacroProcessor final : Processor<ObjectMacroProcessor> {
             if (!supports(name))
                 continue;
             auto args = tag.arguments();
-            if ((tag.parent().type() == "annotation_block") != (name == "define") || args.empty() ||
+            auto subject = tag.subject();
+            if ((name == "define" && (!subject || (subject.type() != "annotation_block" &&
+                    subject.type() != "class_specifier" && subject.type() != "struct_specifier"))) ||
+                (name == "undef" && tag.parent().type() == "annotation_block") || args.empty() ||
                 args.size() > (name == "define" ? 2u : 1u) || args.front().type() != "identifier")
                 ctx.error(tag, "expected #define(NAME) {...}, #define(NAME, value) {...} or #undef(NAME)");
             auto code = "#" + name + " " + args.front().text();
@@ -67,13 +82,16 @@ struct ObjectMacroProcessor final : Processor<ObjectMacroProcessor> {
             if (code.find_first_of("\r\n") != std::string::npos)
                 ctx.error(tag, "expected a single line macro");
             if (name == "define")
-                ctx.directiveBlock(tag, code, "#undef " + args.front().text());
+                ctx.wrap(tag, code, "#undef " + args.front().text());
             else
                 ctx.directive(tag, "\n" + code + "\n");
         }
     }
 };
 struct DirectiveProcessor final : Processor<DirectiveProcessor> {
+    static AnnotationRole covaAnnotationRole(const std::string &name) {
+        return positions().count(name) ? AnnotationRole::Alternatives : AnnotationRole::Attribute;
+    }
     enum Position { open, alternate, fallback, close, forbidden };
     static const std::map<std::string, Position> &positions() {
         static const std::map<std::string, Position> table = {
@@ -95,16 +113,17 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
             auto args = tag.arguments();
             if (args.size() != (pos == fallback ? 0u : 1u))
                 ctx.error(tag, "wrong arguments for #" + name);
-            auto block = tag.parent();
-            if (block.type() != "annotation_block")
+            auto block = tag.subject();
+            if (!block || (block.type() != "annotation_block" && block.type() != "class_specifier" &&
+                           block.type() != "struct_specifier"))
                 ctx.error(tag, "expected #" + name + " block");
             if (pos != open && std::find(continuations.begin(), continuations.end(), tag) == continuations.end())
                 ctx.error(tag, "unmatched conditional directive");
             auto next = block.nextSibling();
-            while (next && next.extra()) next = next.nextSibling();
+            while (next && (next.extra() || next.type() == ";")) next = next.nextSibling();
             bool last = true;
-            if (pos != fallback && next && next.type() == "annotation_block") {
-                auto candidate = next.field("annotation");
+            if (pos != fallback && next && (next.type() == "annotation_block" || next.type() == "annotation")) {
+                auto candidate = next.type() == "annotation" ? next : next.field("annotation");
                 auto it = positions().find(candidate.field("name").text());
                 if (it != positions().end() && (it->second == alternate || it->second == fallback)) {
                     continuations.push_back(candidate);
@@ -114,14 +133,9 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
             auto value = args.empty() ? std::string() : args.front().text();
             if (value.find_first_of("\r\n") != std::string::npos)
                 ctx.error(tag, "expected a single line condition");
-            ctx.directiveBlock(tag, "#" + name + (value.empty() ? "" : " " + value), last ? "#endif" : "");
+            ctx.wrap(tag, "#" + name + (value.empty() ? "" : " " + value), last ? "#endif" : "", !last);
         }
     }
 };
-inline bool syntaxAnnotation(const std::string &name) {
-    static const std::set<std::string> names = {"include", "Pack", "private_scope"};
-    return names.count(name) || ObjectMacroProcessor::supports(name) || DirectiveProcessor::positions().count(name);
-}
-
 } // namespace detail
 } // namespace cova

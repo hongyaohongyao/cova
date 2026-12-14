@@ -520,20 +520,26 @@ struct SubjectMapper {
     };
     void raw(Syntax, Frame &, Decl &) {}
     void accessLabel(Syntax n, Frame &f, Decl &) { f.access = text(n); }
-    void hidden(Syntax n, Frame &f, Decl &) {
+    void hidden(Syntax n, Frame &f, Decl &d) {
         if (f.owner)
             fail(n, "visibility blocks require file or namespace scope");
         auto body = n.get("body");
         privateImports(body, f.ns);
         const auto content =
             n.kind() == Form::AnnotationBlock ? string(slice(body.begin() + 1, body.end() - 1)) : text(n);
-        unit.implementation_preamble.push_back(namespace_block(f.ns, content));
+        if (d.parent_block || !d.wrap.before.empty()) {
+            d.kind = Kind::Local;
+            d.header.clear();
+            d.impl = content;
+        } else {
+            unit.implementation_preamble.push_back(namespace_block(f.ns, content));
+        }
     }
     void space(Syntax n, Frame &f, Decl &d) {
         auto id = n.get("name");
         if (!id)
             return hidden(n, f, d);
-        visit(n.get("body"), f.ns.append(nameOf(id)), {}, nullptr);
+        visit(n.get("body"), f.ns.append(nameOf(id)), {}, nullptr, d.parent_block);
     }
     void spaceAlias(Syntax n, Frame &f, Decl &) { unit.includes.push_back(namespace_block(f.ns, text(n))); }
     void directive(Syntax n, Frame &f, Decl &d) {
@@ -544,12 +550,11 @@ struct SubjectMapper {
             unit.includes.push_back(d.header);
             return;
         }
-        d.replay_directive = !ctx.public_includes.contains(n.begin());
         d.kind = Kind::Directive;
         unit.ordered = true;
     }
     void usingDecl(Syntax n, Frame &f, Decl &d) {
-        if (f.owner)
+        if (f.owner || d.parent_block)
             return;
         import(n, f.ns, false);
         d.kind = Kind::Skip;
@@ -629,26 +634,34 @@ struct SubjectMapper {
         auto it = schema.find(n.kind());
         return it == schema.end() ? Binding{Kind::Raw, &SubjectMapper::raw} : it->second;
     }
-    void visit(Syntax block, const Name &ns, const Name &path, Decl *owner) {
+    void visit(Syntax block, const Name &ns, const Name &path, Decl *owner,
+               std::shared_ptr<const Subject> parent = {}) {
         Frame frame{ns, path, owner, owner && owner->kind == Kind::Class ? "private" : "public"};
         auto emit = [&](auto &&self, Syntax n) -> void {
-            if (n.kind() == Form::AnnotationBlock) {
-                auto tag = n.get("annotation");
-                if (ctx.branches.contains(tag.begin())) {
-                    self(self, tag);
-                    n.get("body").each([&](Syntax child) { self(self, child); });
-                    if (ctx.closes.contains(tag.begin())) {
-                        Decl end;
-                        end.unit = uid;
-                        end.ns = ns;
-                        end.access = frame.access;
-                        end.kind = Kind::Directive;
-                        end.header = ctx.closes.at(tag.begin());
-                        end.replay_directive = true;
-                        (owner ? owner->members : p.decls).push_back(std::move(end));
-                    }
-                    return;
+            if (n.kind() == Form::AnnotationBlock && !ctx.implementation_scopes.contains(n.begin())) {
+                auto scope = std::make_shared<Subject>();
+                scope->kind = Kind::Block;
+                scope->parent_block = parent;
+                if (auto it = ctx.wraps.find(n.begin()); it != ctx.wraps.end()) scope->wrap = it->second;
+                scope->unit = uid;
+                scope->ns = ns;
+                scope->source_begin = n.begin();
+                scope->source_end = n.end();
+                unit.ordered = true;
+                parent = scope;
+                auto &children = owner ? owner->members : p.decls;
+                const auto first = children.size();
+                n.get("body").each([&](Syntax child) { self(self, child); });
+                if (first == children.size()) {
+                    Subject anchor;
+                    anchor.kind = Kind::Block;
+                    anchor.unit = uid;
+                    anchor.access = frame.access;
+                    anchor.parent_block = parent;
+                    children.push_back(std::move(anchor));
                 }
+                parent = scope->parent_block;
+                return;
             }
             auto binding = mapping(n);
             auto t = n.get("type");
@@ -668,10 +681,11 @@ struct SubjectMapper {
             d.source_end = end - offset;
             d.line = int(ts_node_start_point(n.n).row) + 1 - (offset ? 1 : 0);
             d.header = range(n.begin(), end);
-            auto actions = ctx.actions.extract(n.begin());
-            if (actions)
-                for (auto &action : actions.mapped())
-                    action(d);
+            d.parent_block = parent;
+            if (auto wrap = ctx.wraps.find(n.begin()); wrap != ctx.wraps.end()) {
+                d.wrap = wrap->second;
+                if (d.wrap.joins_next || ctx.ordered_snapshot) unit.ordered = true;
+            }
             auto attributes = attached.extract(n.begin());
             if (attributes)
                 for (auto tag : attributes.mapped()) {
@@ -725,7 +739,7 @@ void materialize(SourceState &state) {
         auto &cls = p.decls.at(p.named.at(owner));
         lower.visit(root.child().get("body"), cls.ns, Name{}.child(cls.name), &cls);
     }
-    if (!lower.attached.empty() || !c.actions.empty())
+    if (!lower.attached.empty())
         error(file, "unsupported annotation target");
 }
 
@@ -739,7 +753,7 @@ constexpr Processor<SourceState> source_steps[] = {
      }},
     {"map subjects", materialize},
     {"index declarations", [](SourceState &s) {
-         if (s.context.conditional_snapshot)
+         if (s.context.ordered_snapshot)
              s.project.units[s.unit].ordered = true;
          s.project.index_types(s.first);
      }}};
@@ -773,6 +787,7 @@ void finish_syntax(Project &p, vector<vector<Patch>> &groups) {
                 auto offset = std::stoul(patch.owner.substr(patch.owner.find(':') + 1));
                 apply_patch(c, uint32_t(offset), patch);
             }
+            bind_wraps(c);
             for (auto tag : c.tags)
                 if (!c.directives.contains(ts_node_start_byte(tag)))
                     c.replace(tag, "");

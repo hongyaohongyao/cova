@@ -2133,8 +2133,96 @@ int test() {
         self.generate()
         self.build_run()
 
+    def test_wrap_class_split_and_empty_projection(self):
+        self.put("Player.cova", """
+            #if(1)
+            #define(VERSION, 2)
+            class Player {
+            public:
+                int version() { return VERSION; }
+                int other() { return VERSION+1; }
+            };
+            #define(HEADER_ONLY, 4) { struct Data { int x=HEADER_ONLY; }; }
+            #if(0) {} #else { int live(){return 7;} }
+            #define(OUTER, 5)
+            #define(INNER, 6) { namespace game { int sum(){return OUTER+INNER;} } }
+        """)
+        self.put("main.cpp", """#include <Player.hpp>
+            int main() { Player p; return p.version()!=2 || p.other()!=3 || Data{}.x!=4 ||
+                live()!=7 || game::sum()!=11; }""")
+        self.generate()
+        for path in ("include/Player.hpp", "src/Player.cpp"):
+            text = (self.out / path).read_text()
+            self.assertEqual(text.count("#define VERSION 2"), 1)
+            self.assertLess(text.index("#if 1"), text.index("#define VERSION 2"))
+            self.assertLess(text.index("other("), text.index("#undef VERSION"))
+            self.assertLess(text.index("#undef VERSION"), text.index("#endif"))
+            self.assertLess(text.index("#undef INNER"), text.index("#undef OUTER"))
+        self.assertNotIn("HEADER_ONLY", text)
+        self.build_run()
+
+    def test_user_wrap_runs_once_and_preserves_class_group(self):
+        self.put("Envelope.cpp", """struct Envelope : cova::Processor<Envelope> {
+            void process(cova::Context& ctx) override {
+                static int calls = 0;
+                if (++calls != 1) ctx.error("duplicate execution");
+                for (auto t : ctx.annotations("Envelope")) {
+                    if (!t.subject()) ctx.error("missing subject");
+                    auto name = t.arguments().at(0).children(true).at(0).text();
+                    ctx.wrap(t, "#define " + name + " 5", "#undef " + name);
+                }
+            }
+        };""", self.annotation)
+        self.put("Custom.cova", """
+            #Envelope("LEFT") {
+                #Envelope("RIGHT")
+                struct C {
+                    int a(){ return LEFT + RIGHT; }
+                    int b(){ return LEFT - RIGHT; }
+                };
+            }
+        """)
+        self.put("main.cpp", "#include <Custom.hpp>\nint main(){return C{}.a()!=10 || C{}.b()!=0;}")
+        self.generate("--allow-annotations")
+        for f in ("include/Custom.hpp", "src/Custom.cpp"):
+            text = (self.out / f).read_text()
+            self.assertEqual(text.count("#define RIGHT"), 1)
+            self.assertLess(text.index("#undef RIGHT"), text.index("#undef LEFT"))
+        self.build_run()
+
+    def test_class_branch_chain_and_nested_wrappers(self):
+        self.put("Choice.cova", """
+            #if(0)
+            struct Choice { int unused; };
+            #else
+            struct Choice {
+                #define(LEVEL, 9)
+                struct Nested { int get(){return LEVEL;} };
+                int get(){ return Nested{}.get(); }
+            };
+        """)
+        self.put("main.cpp", "#include <Choice.hpp>\nint main(){return Choice{}.get()!=9;}")
+        self.generate()
+        self.build_run()
+
+    def test_header_templates_in_wrapped_block(self):
+        self.put("Generic.cova", """
+            #define(FACTOR, 2) {
+                template<class T> struct Box {
+                    T value;
+                    T scaled() const { return value * FACTOR; }
+                };
+                template<class T> T twice(T v) { return v * FACTOR; }
+            }
+        """)
+        self.put("main.cpp", """#include <Generic.hpp>
+            int main(){return Box<int>{3}.scaled()!=6 || twice(4.5)!=9.0;}""")
+        self.generate()
+        self.assertFalse((self.out / "src/Generic.cpp").exists())
+        self.build_run()
+
     def test_unbalanced_conditionals(self):
-        self.put("Option.cova", "#if(VERSION)\nstruct Variant {};\n")
+        self.put("Option.cova", "#if(VERSION)\n")
         self.generate(error="#if|preprocessor|conditional|directive")
 
 

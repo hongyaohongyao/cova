@@ -82,7 +82,9 @@ enum class Kind {
     Using,
     Friend,
     Macro,
-    Skip
+    Skip,
+    Block,
+    AnonymousBlock
 };
 inline bool record(Kind k) {
     return k == Kind::Class || k == Kind::Struct;
@@ -94,7 +96,7 @@ inline const string &spelling(Kind k) {
     static const string names[] = {"raw",           "class",    "struct",  "enum",     "alias",
                                    "template_type", "template", "method",  "function", "variable",
                                    "field",         "padding",  "forward", "local",    "nested_definition",
-                                   "directive",     "using",    "friend",  "macro",    "skip"};
+                                   "directive",     "using",    "friend",  "macro",    "skip", "block", "anonymous_block"};
     return names[static_cast<size_t>(k)];
 }
 [[noreturn]] inline void error(const string &at, const string &msg) {
@@ -158,7 +160,12 @@ struct Subject {
         bool trailing = false;
     } definition;
     bool has_default_argument = false;
-    bool replay_directive = false;
+    // Declaration indexes remain stable while the two projections share block ancestry.
+    std::shared_ptr<const Subject> parent_block;
+    struct Wrap {
+        Strings before, after;
+        bool joins_next = false;
+    } wrap;
     string header, impl; // For records header is the text preceding the opening brace.
     string file;
     size_t source_file_id = 0;
