@@ -175,6 +175,69 @@ struct Inspect : cova::Processor<Inspect> {
 - `text()` 取原文，`span()` 给出文件编号和 UTF-8 字节区间 `[begin, end)`。节点只在快照有效期内可用。用 `ctx.wrap(tag, before, after)` 包裹主体，或用 `ctx.addInclude(tag, path)` 在注解处生成引用。同一位置的重复指令会报错。
 - 生成的片段不会递归触发用户 Processor。完整混合示例见 [test_same_round_builtin_and_custom_cst](../tests/test.py)。
 
+### Processor 注入方式
+
+在 `process(Context& ctx)` 中，先确定要修改的是注解所在的主体、已有声明中的某个位置，还是需要新建的声明。以下接口见 [Context](../tools/covac/processor/annotation.hpp)。
+
+| 目的 | 接口 | 生成规则 |
+| --- | --- | --- |
+| 包裹主体 | `ctx.wrap(tag, before, after, joinsNext = false)` | 随主体投影到头文件和实现文件，保留嵌套关系 |
+| 引入头文件 | `ctx.addInclude(tag, "vector")` | 在注解位置生成 `#include <vector>`，按所在作用域决定可见性。路径不带引号或尖括号 |
+| 原位生成指令 | `ctx.directive(tag, "#undef near")` | 用给定文本替换注解。同一位置只能提交一次指令 |
+| 插入原始 C++ | `ctx.insertCpp(position, code)` | 使用项目快照中的声明定位。片段不参与依赖分析，需自行提供标点、访问限定和依赖 |
+| 新增类成员 | `ctx.addMember(cls.qualified, code)` | 解析为类内 Cova 代码，参与依赖分析和声明、实现拆分 |
+| 新增同级声明 | `ctx.addDeclaration(cls.qualified, code)` | 以类、结构体或类型别名的限定名定位，放在同一源单元和命名空间 |
+| 新增源单元 | `ctx.addUnit("game/Report", code)` | 路径相对生成根目录，不带扩展名。单元内容自己声明命名空间，按常规规则生成文件 |
+
+#### insertCpp 的四个位置
+
+| 位置 | 类或结构体 | 函数或方法 |
+| --- | --- | --- |
+| `before()` | 类定义前 | 声明前 |
+| `after()` | 类定义后 | 声明后 |
+| `bodyStart()` | 类体左花括号后 | 函数体开头 |
+| `bodyEnd()` | 类体右花括号前 | 函数体末尾，不保证在提前返回前执行 |
+
+`before()` 和 `after()` 不会自动复制到拆出的函数实现。函数体插入只随实际函数体输出一次，内联定义留在头文件，拆出的定义写入实现文件。只有声明而没有函数体时，不能使用函数体位置。
+
+例如处理一个继承 Node 的 Player 类时，可以在同一个 Processor 中分别提交以下操作。
+
+```cpp
+ctx.insertCpp(cls.bodyStart(), "GDCLASS(Player, Node)");
+ctx.addMember(cls.qualified, "public: int health() const { return 100; }");
+ctx.addDeclaration(cls.qualified, "int defaultHealth() { return 100; }");
+ctx.addUnit("game/Report", "namespace game { int count() { return 1; } }");
+```
+
+`GDCLASS` 只进入类定义。成员 `health` 按普通方法拆分，`defaultHealth` 是类外函数。可运行项目见 [Godot 类注册](../examples/godot_macro) 和 [Batch 独立单元](../examples/batch)。
+
+#### wrap 如何处理拆分和空分支
+
+```cpp
+#if(FEATURE) {
+    #if(USE_EXTERNAL) {
+        int read();
+    } #else {
+        int read() { return 42; }
+    }
+}
+```
+
+头文件在两个分支中都有声明。实现文件只在第二个分支中有函数体，仍需保留第一个条件。略去文件引用和行号后，结果如下。
+
+```cpp
+#if FEATURE
+#if USE_EXTERNAL
+#else
+int read() { return 42; }
+#endif
+#endif
+```
+
+`DirectiveProcessor` 识别相邻的条件分支，调用 `ctx.wrap(tag, before, after, true)` 将当前主体与下一个兄弟主体连接，在最后一个分支生成 `#endif`。Cova 源码不能手写 `#endif`。任何 Processor 都能使用这个连接参数。[生成器](../tools/covac/generator.cpp) 只根据连接标记和内容裁剪，整组为空时才去掉整组。
+
+给类加 `wrap` 时，类定义和实现侧的匿名分组都继承包裹。匿名分组没有 C++ 花括号，也不会复制类体的 `insertCpp` 文本。嵌套块按层次展开，函数体内的局部块只随函数体输出。生成片段不会递归调用用户 Processor。
+
 [Dictionary](../examples/dictionary/src/annotation/Updates.cpp) reads `#Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
 
 [Godot](../examples/godot_macro) shows two distinct insertion points. `ctx.insertCpp` inserts the GDCLASS macro immediately inside the class. `ctx.addMember` adds a method that goes through declaration and implementation generation.
