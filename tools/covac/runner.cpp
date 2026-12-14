@@ -258,8 +258,8 @@ Program processor_source(const Project& project, const Options& options) {
     std::ostringstream out;
     out << "#include <annotation.hpp>\n#include <detail/builtins.hpp>\n#include <fstream>\n";
 
-    // Include each source exactly once. Separate translation units keep file-local
-    // helpers private. The single-source case can use the cached driver directly.
+    // The driver owns the built-ins. Each user source gets its own translation
+    // unit and a file index for patch routing, independent of processor types.
     for (size_t i = 0; i < processors.size(); ++i) {
         const auto path = processors[i].generic_string();
         if (path.find_first_of("\"\n\r") != string::npos)
@@ -267,14 +267,13 @@ Program processor_source(const Project& project, const Options& options) {
         const auto rel = processors[i].lexically_relative(options.processor_root);
         const bool free_function = !rel.empty() && *rel.begin() != "..";
         std::ostringstream wrapper;
-        wrapper << "#include <annotation.hpp>\n#undef COVA_SOURCE_INDEX\n#define COVA_SOURCE_INDEX " << i+1 << "\n";
+        wrapper << "#define COVA_SOURCE_INDEX " << i + 1 << "\n#include <annotation.hpp>\n";
         if (free_function) wrapper << "static void process(cova::Context&);\n";
         wrapper << "#include \"" << path << "\"\n";
         if (free_function)
             wrapper << "static const ::cova::detail::Registration native_entry("
                     << i+1 << ", " << literal(path) << ", &process);\n";
-        if (processors.size() == 1) out << wrapper.str();
-        else program.extra_sources.push_back(wrapper.str());
+        program.extra_sources.push_back(wrapper.str());
     }
 
     // Output uses lengths, not delimiters in the emitted source. Standard

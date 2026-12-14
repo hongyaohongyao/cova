@@ -22,7 +22,7 @@ Cova は C++ の構文、オブジェクトモデル、ライブラリ、ネイ�
 - **なじみのある C++ 構文。** クラス、構造体、関数、アクセス指定子、継承、既存ライブラリは通常の C++ に近い形で記述します。主な構文拡張は `#` アノテーションです。
 - **ヘッダーの自動生成。** `.hpp`、`.fwd.hpp`、`.cpp` を出力し、一般的な合法的循環依存を解決します。
 - **辞書形式のアノテーション。** `#Update(order = 10)` のために専用のアノテーションクラスを定義する必要はありません。
-- **ユーザー定義 Processor。** `src/annotation/` の `cova::Processor` が宣言を調べ、メンバーや新しいソース、特定位置への C++ コードを生成できます。
+- **ユーザー定義 Processor。** `src/annotation/` の `cova::Processor<T>` が宣言を調べ、メンバーや新しいソース、特定位置への C++ コードを生成できます。
 - **ネイティブ C++ との相互運用。** 手書き C++ から `<game/Player.hpp>` などの生成ヘッダーを include できます。
 - **Git Submodule に対応。** `add_subdirectory()` で組み込み、先にホスト側の `covac` をビルドしてからアプリをコンパイルします。
 
@@ -175,7 +175,7 @@ src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
                                        アプリケーション
 ```
 
-Processor はネイティブの `.cpp` に記述し、グローバルスコープで `COVA_PROCESSOR(型名)` を使って登録します。[Getter.cpp](src/annotation/Getter.cpp) を参照してください。
+Processor はネイティブの `.cpp` に記述し、`cova::Processor<自分の型名>` を継承すると自動的に登録されます。[Getter.cpp](src/annotation/Getter.cpp) を参照してください。
 
 公開 include パスには **`cova/` または `cpp/` の接頭辞を付けません**。
 

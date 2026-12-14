@@ -9,7 +9,7 @@ Cova is an **experimental source-to-source front end**, not an alternate C++ cod
 | Target | Language standard | Runs on | Included in app? |
 | --- | --- | --- | --- |
 | `covac` | C++20 | Build host | No |
-| Annotation SDK / `cova::Processor` | C++11 minimum | Build host | No |
+| Annotation SDK / `cova::Processor<T>` | C++11 minimum | Build host | No |
 | Generated `.hpp`/`.cpp` | Project standard (C++11-compatible when inputs allow it) | Target | Yes |
 | Handwritten `src/cpp` | Project standard | Target | Yes |
 
@@ -55,9 +55,9 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 | Register a compiler pass | [pipeline.cpp](../tools/covac/pipeline.cpp) | A typed compilation context |
 | Plan dependencies, render or write files | [generator.cpp](../tools/covac/generator.cpp) | Subject references, unit plans and rendered files respectively |
 
-The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor` interface. [The bridge](../tools/covac/builtins.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. The runner reads a per-invocation binary sidecar alongside the patch output. Nodes are borrowed views into this snapshot. No Tree-sitter pointers or runtime libraries cross into the runner.
+The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor<T>` interface. [The bridge](../tools/covac/builtins.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. The runner reads a per-invocation binary sidecar alongside the patch output. Nodes are borrowed views into this snapshot. No Tree-sitter pointers or runtime libraries cross into the runner.
 
-The host compiler compiles the native files in `src/annotation` and the generated driver in a single invocation. `COVA_PROCESSOR(Type)` registers a factory callback during static initialization. The driver takes a copy of the registry and iterates it once. Built-ins run first. User entries follow sorted relative paths, preserving registration order within each source. Each callback creates its processor instance at invocation time. No registration executable or second host compilation is required.
+The host compiler builds the generated driver and all native processor sources in one invocation. The driver owns the built-ins. Each project source has a private translation unit. Its wrapper supplies the source index as registration metadata. The public class template `cova::Processor<T>` has only the derived type as its parameter. Instantiating the base `cova::Processor<T>` anchors a static registrar for the derived type. Its constructor stores a callback, without constructing the processor. The driver takes a copy of the registry and iterates it once. Built-ins run first. User entries follow sorted relative paths, preserving registration order within each source. C++ does not guarantee source order for dynamically initialized template specializations. Put order-sensitive processors in separate files. Each callback creates its processor instance at invocation time. No registration executable or second host compilation is required.
 
 Native headers supply shared types and helpers. Cova business sources remain separate from the host. Generated fragments cannot introduce new user annotations and use built-ins in process.
 

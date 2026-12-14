@@ -1,7 +1,7 @@
 #include <annotation.hpp>
 #include <string>
 
-struct AliasReportProcessor : cova::Processor {
+struct AliasReportProcessor : cova::Processor<AliasReportProcessor> {
     void process(cova::Context& ctx) override {
         int count = 0;
         for (const auto& cls : ctx.classes("Serializable")) {
@@ -19,5 +19,3 @@ struct AliasReportProcessor : cova::Processor {
             + std::to_string(count) + "; } }");
     }
 };
-
-COVA_PROCESSOR(AliasReportProcessor)

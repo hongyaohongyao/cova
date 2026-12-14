@@ -1,4 +1,7 @@
+// Regression: Processor is a public, one-parameter class template.
+namespace cova { template<class T> struct Processor; }
 #include <annotation.hpp>
+#include <detail/builtins.hpp>
 #include <algorithm>
 #include <map>
 #include <tuple>
@@ -17,7 +20,7 @@ using batch_fixture::GenerateUpdate;
 #include <utility>
 
 static_assert(std::is_same<cova::annotation, cova::Annotation>::value, "one dictionary type");
-static_assert(std::is_base_of<cova::Processor, GenerateUpdate>::value, "processor base");
+static_assert(std::is_base_of<cova::Processor<GenerateUpdate>, GenerateUpdate>::value, "processor base");
 static_assert(std::is_base_of<cova::TypeRef, cova::Base>::value, "base carries a type reference");
 static_assert(std::is_same<decltype(cova::TypeRef::declaration), const cova::Class*>::value,
               "type references expose read-only declarations");
@@ -26,7 +29,7 @@ static_assert(std::is_same<decltype(std::declval<const cova::Field&>().annotatio
 
 namespace {
 using cova::detail::registerType;
-struct Abstract : cova::Processor {};
+struct Abstract : cova::ProcessorBase {};
 struct Helper {
     Helper() = delete;
     void process(cova::Context&);
@@ -105,7 +108,24 @@ std::ptrdiff_t countRefs(Range&& range) {
 }
 } // namespace
 
+struct NeverConstructed final : cova::Processor<NeverConstructed> {
+    NeverConstructed() { throw std::runtime_error("registration constructed an instance"); }
+    void process(cova::Context&) override {}
+};
+static_assert(std::is_base_of<cova::Processor<cova::detail::IncludeProcessor>,
+                              cova::detail::IncludeProcessor>::value, "shared processor base");
+
 int main() {
+    const auto entries = cova::detail::processorList();
+    const auto present = [&](void (*callback)(cova::Context&)) {
+        return std::count_if(entries.begin(), entries.end(), [&](const cova::detail::ProcessorEntry& item) {
+            return item.invoke == callback;
+        }) == 1;
+    };
+    if (!present(&cova::detail::invokeProcessor<cova::detail::IncludeProcessor>) ||
+        !present(&cova::detail::invokeProcessor<NeverConstructed>) ||
+        !present(&cova::detail::invokeProcessor<GetterProcessor>)) return 90;
+
     if (!unqualifiedValue(cova::TypeRef{})) return 16;
     if (!declarationInfo()) return 21;
     cova::Snapshot snapshot;

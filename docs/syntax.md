@@ -94,9 +94,9 @@ struct Data { std::uint32_t id; };
 
 ## Processors · 注解
 
-在 `src/annotation` 下新建原生 C++ 文件，例如 `Inspect.cpp`。使用 `#include <annotation.hpp>`，在全局作用域用 `COVA_PROCESSOR(Inspect)` 注册。命名空间里的类要写完整名称，例如 `COVA_PROCESSOR(rules::Inspect)`。可以在同一个文件中注册多个类。辅助类无需注册。共享声明请放在 C++ 头文件中。旧的 `.cova` 处理器输入会报错。
+在 `src/annotation` 下新建原生 C++ 文件，例如 `Inspect.cpp`。使用 `#include <annotation.hpp>`，直接继承 `cova::Processor<Inspect>`。类定义会触发静态注册，无需额外宏或实例。可以在同一个文件中定义多个处理器。普通辅助类无需继承任何接口。需要共享抽象基类时，可写 `template<class T> struct Pass : cova::Processor<T> {};`，然后让具体类继承 `Pass<自己的类名>`。共享声明请放在 C++ 头文件中。旧的 `.cova` 处理器输入会报错。
 
-静态初始化把回调放入注册表。执行程序先调用内置规则，再按相对路径和文件内注册顺序调用用户处理器。添加处理器无需编辑 `main()`。保留的 `src/annotation/processors/` 子目录用于独立的自由函数入口，每个文件提供一个 `void process(cova::Context&)`。
+静态初始化把回调放入注册表。执行程序先调用内置规则，再按相对路径和文件内注册顺序调用用户处理器。添加处理器无需编辑 `main()`。C++ 不保证模板静态对象按源码顺序初始化，有先后要求的处理器应拆到不同文件并通过文件名排序。保留的 `src/annotation/processors/` 子目录用于独立的自由函数入口，每个文件提供一个 `void process(cova::Context&)`。
 
 无参注解可省略括号。`#Tag` 与 `#Tag()` 等价，`#else`、`#endif` 和 `#private_scope { ... }` 也接受空括号。需要参数时仍须写括号，例如 `#if(DEBUG)`。Processor 用 `tag.arguments()` 读取参数，两种无参写法都返回空列表。
 
@@ -105,7 +105,7 @@ struct Data { std::uint32_t id; };
 ```cpp
 #include <annotation.hpp>
 
-struct Inspect : cova::Processor {
+struct Inspect : cova::Processor<Inspect> {
     void process(cova::Context& ctx) override {
         for (auto tag : ctx.annotations("Inspect")) {
             auto type = tag.subject();
@@ -116,7 +116,6 @@ struct Inspect : cova::Processor {
     }
 };
 
-COVA_PROCESSOR(Inspect)
 ```
 
 - `ctx.annotations()` 按输入文件和源码顺序返回所有注解。传入名字可筛选。独立指令不保证有主体，先判断 `tag.subject()` 是否有效。

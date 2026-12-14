@@ -1,6 +1,6 @@
 #include <annotation.hpp>
 
-struct GodotClassProcessor : cova::Processor {
+struct GodotClassProcessor : cova::Processor<GodotClassProcessor> {
     void process(cova::Context& ctx) override {
         for (const auto& cls : ctx.classes("GodotClass")) {
             if (cls.bases.size() != 1)
@@ -17,5 +17,3 @@ struct GodotClassProcessor : cova::Processor {
         }
     }
 };
-
-COVA_PROCESSOR(GodotClassProcessor)

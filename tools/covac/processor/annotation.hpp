@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -28,8 +29,8 @@
 
 namespace cova {
 class Context;
-struct Processor {
-    virtual ~Processor() = default;
+struct ProcessorBase {
+    virtual ~ProcessorBase() = default;
     virtual void process(Context& ctx) = 0;
 };
 
@@ -517,10 +518,10 @@ namespace detail {
 // Discover concrete processors without constructing them or their helpers.
 template<class T>
 struct ProcessorTraits {
-    static constexpr bool processor = std::is_base_of<Processor, T>::value;
+    static constexpr bool processor = std::is_base_of<ProcessorBase, T>::value;
     static constexpr bool concrete = processor && !std::is_abstract<T>::value;
-    static_assert(!processor || std::is_convertible<T*, Processor*>::value,
-                  "expected a public, unambiguous cova::Processor base");
+    static_assert(!processor || std::is_convertible<T*, ProcessorBase*>::value,
+                  "expected a public, unambiguous cova::ProcessorBase base");
     static_assert(!concrete || std::is_default_constructible<T>::value,
                   "a concrete processor must be default constructible");
 };
@@ -532,7 +533,7 @@ template<class T>
 void invokeProcessor(Context& ctx) {
     static_assert(registerType<T>(), "expected a concrete processor");
     T instance{};
-    static_cast<Processor&>(instance).process(ctx);
+    static_cast<ProcessorBase&>(instance).process(ctx);
 }
 
 struct ProcessorEntry {
@@ -551,8 +552,26 @@ struct Registration {
     }
 };
 
-// Each source is compiled once. Within one translation unit dynamic initialization
-// follows declaration order. Across translation units use the sorted input manifest.
+// Registration belongs to the translation unit that defines the processor.
+// A private slot also keeps duplicate definitions in different files visible
+// to the registry instead of letting the linker merge them silently.
+namespace {
+#ifndef COVA_SOURCE_INDEX
+constexpr std::size_t registrationSource = 0;
+#else
+constexpr std::size_t registrationSource = COVA_SOURCE_INDEX;
+#endif
+
+template<class T>
+struct AutoRegistration : Registration {
+    AutoRegistration() : Registration(registrationSource, typeid(T).name(), &invokeProcessor<T>) {}
+    static AutoRegistration instance;
+};
+template<class T>
+AutoRegistration<T> AutoRegistration<T>::instance;
+} // namespace
+
+// Keep input-file order independent of linker initialization order.
 inline std::vector<ProcessorEntry> processorList() {
     auto list = entries();
     std::stable_sort(list.begin(), list.end(), [](const ProcessorEntry& a, const ProcessorEntry& b) {
@@ -565,15 +584,15 @@ inline std::vector<ProcessorEntry> processorList() {
     return list;
 }
 } // namespace detail
+
+template<class T>
+struct Processor : ProcessorBase {
+private:
+    // Force registration even when no user code constructs T. The callback
+    // instantiates T only when the runner dispatches it.
+    static constexpr auto registration = &detail::AutoRegistration<T>::instance;
+    static_assert(registration != nullptr, "processor registration must be instantiated");
+};
 } // namespace cova
 
 #undef COVA_SDK_LANG
-
-#ifndef COVA_SOURCE_INDEX
-#define COVA_SOURCE_INDEX 0
-#endif
-#define COVA_JOIN_IMPL(a, b) a##b
-#define COVA_JOIN(a, b) COVA_JOIN_IMPL(a, b)
-#define COVA_PROCESSOR(...) \
-    static const ::cova::detail::Registration COVA_JOIN(cova_registration_, __LINE__)( \
-        COVA_SOURCE_INDEX, #__VA_ARGS__, &::cova::detail::invokeProcessor<__VA_ARGS__>);

@@ -2,7 +2,7 @@
 #include <string>
 
 // Built for the host. The field's owner is qualified, e.g. game::Player.
-struct GetterProcessor : cova::Processor {
+struct GetterProcessor : cova::Processor<GetterProcessor> {
     void process(cova::Context& ctx) override {
         for (const auto& field : ctx.fields("Getter")) {
             for (const cova::Annotation& getter : field.annotations("Getter")) {
@@ -15,5 +15,3 @@ struct GetterProcessor : cova::Processor {
         }
     }
 };
-
-COVA_PROCESSOR(GetterProcessor)

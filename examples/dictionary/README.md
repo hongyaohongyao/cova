@@ -1,6 +1,6 @@
 # 字典注解示例
 
-[Player](src/cova/Player.cova) 直接使用 `#AutoUpdate` 和 `#Update`。每条注解记录为一个 `cova::Annotation` 字典，无需为各个名称声明 C++ 类型。处理器 [Updates](src/annotation/Updates.cpp) 继承 `cova::Processor`，按 `order` 从小到大生成 `runUpdates()`，相同数值保持声明顺序。这里的 `order` 只影响生成的业务代码，与处理器调度无关。
+[Player](src/cova/Player.cova) 直接使用 `#AutoUpdate` 和 `#Update`。每条注解记录为一个 `cova::Annotation` 字典，无需为各个名称声明 C++ 类型。处理器 [Updates](src/annotation/Updates.cpp) 继承 `cova::Processor<T>`，按 `order` 从小到大生成 `runUpdates()`，相同数值保持声明顺序。这里的 `order` 只影响生成的业务代码，与处理器调度无关。
 
 ```cpp
 using Step = std::pair<int, std::string>;

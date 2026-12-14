@@ -22,7 +22,7 @@ Cova 保留 C++ 语法、对象模型、库生态和原生编译器，专门自�
 - **保留熟悉的 C++。** 类、结构体、函数、访问修饰符、继承和原生 C++ 库调用保持原有风格；主要新增语法是 `#` 注解。
 - **自动生成头文件。** 输出 `.hpp`、`.fwd.hpp` 和 `.cpp`，自动处理常见的合法循环依赖。
 - **字典式注解。** `#Update(order = 10)` 直接记录元数据，不必先定义注解类型。
-- **可扩展 Processor。** 在 `src/annotation/` 实现 `cova::Processor`，查询声明、生成成员/文件或插入原生 C++ 代码片段。
+- **可扩展 Processor。** 在 `src/annotation/` 实现 `cova::Processor<T>`，查询声明、生成成员/文件或插入原生 C++ 代码片段。
 - **原生双向混编。** 手写 C++ 通过 `<game/Player.hpp>` 引用 Cova 生成的公开接口。
 - **支持 Git Submodule。** 用 `add_subdirectory()` 嵌入独立 Cova 仓库；构建时先编译宿主机上的 `covac`，再转译 `.cova` 并编译 App。
 
@@ -177,7 +177,7 @@ src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
                                          App
 ```
 
-使用原生 `.cpp` 编写处理器。在全局作用域写 `COVA_PROCESSOR(类型名)` 即可注册，无需修改入口。参见 [Getter.cpp](src/annotation/Getter.cpp)。
+使用原生 `.cpp` 编写处理器。继承 `cova::Processor<自己的类名>` 即可自动注册，无需修改入口。参见 [Getter.cpp](src/annotation/Getter.cpp)。
 
 公开头文件路径**不带 `cova/` 或 `cpp/` 目录前缀**：
 

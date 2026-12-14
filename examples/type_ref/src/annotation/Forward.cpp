@@ -1,7 +1,7 @@
 #include <annotation.hpp>
 #include <string>
 
-struct ForwardProcessor : cova::Processor {
+struct ForwardProcessor : cova::Processor<ForwardProcessor> {
     void process(cova::Context& ctx) override {
         for (const auto& field : ctx.fields("Forward")) {
             const auto* type = field.type.declaration;
@@ -60,5 +60,3 @@ struct ForwardProcessor : cova::Processor {
         }
     }
 };
-
-COVA_PROCESSOR(ForwardProcessor)

@@ -4,7 +4,7 @@
 
 namespace cova {
 namespace detail {
-struct IncludeProcessor final : Processor {
+struct IncludeProcessor final : Processor<IncludeProcessor> {
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("include")) {
             auto args = tag.arguments();
@@ -19,14 +19,14 @@ struct IncludeProcessor final : Processor {
         }
     }
 };
-struct PrivateScopeProcessor final : Processor {
+struct PrivateScopeProcessor final : Processor<PrivateScopeProcessor> {
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("private_scope"))
             if (tag.parent().type() != "annotation_block" || !tag.arguments().empty())
                 ctx.error(tag, "expected #private_scope { ... }");
     }
 };
-struct PackProcessor final : Processor {
+struct PackProcessor final : Processor<PackProcessor> {
     void process(Context &ctx) override {
         const std::set<std::string> sizes = {"1", "2", "4", "8", "16"};
         for (auto tag : ctx.annotations("Pack")) {
@@ -42,7 +42,7 @@ struct PackProcessor final : Processor {
         }
     }
 };
-struct DirectiveProcessor final : Processor {
+struct DirectiveProcessor final : Processor<DirectiveProcessor> {
     enum Position { open, alternate, fallback, close, forbidden };
     static const std::map<std::string, Position> &positions() {
         static const std::map<std::string, Position> table = {
@@ -93,9 +93,5 @@ inline bool syntaxAnnotation(const std::string &name) {
     return names.count(name) || DirectiveProcessor::positions().count(name);
 }
 
-COVA_PROCESSOR(cova::detail::IncludeProcessor)
-COVA_PROCESSOR(cova::detail::PrivateScopeProcessor)
-COVA_PROCESSOR(cova::detail::PackProcessor)
-COVA_PROCESSOR(cova::detail::DirectiveProcessor)
 } // namespace detail
 } // namespace cova

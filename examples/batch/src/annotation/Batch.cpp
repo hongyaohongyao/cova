@@ -5,7 +5,7 @@
 #include <tuple>
 #include <vector>
 
-struct GenerateUpdate : cova::Processor {
+struct GenerateUpdate : cova::Processor<GenerateUpdate> {
     void process(cova::Context& ctx) override {
         std::map<std::string, std::string> objects;
         std::vector<std::tuple<int, std::string, std::string>> calls;
@@ -41,7 +41,7 @@ struct GenerateUpdate : cova::Processor {
     }
 };
 
-struct GenerateCount : cova::Processor {
+struct GenerateCount : cova::Processor<GenerateCount> {
     void process(cova::Context& ctx) override {
         int count = 0;
         for (const auto& cls : ctx.classes("Component")) {
@@ -57,6 +57,3 @@ struct GenerateCount : cova::Processor {
                     + std::to_string(count) + "; } }");
     }
 };
-
-COVA_PROCESSOR(GenerateUpdate)
-COVA_PROCESSOR(GenerateCount)

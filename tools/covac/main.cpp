@@ -75,7 +75,7 @@ void usage() {
     std::cout << R"(Cova 2.0.0-dev - C++ source generator
 Usage: covac transpile <project, src, or src/cova> -o <output-directory> [options]
   Project layout: src/cpp (native), src/cova (business), src/annotation (host).
-  src/annotation/**/*.cpp: register native classes with COVA_PROCESSOR(Type).
+  src/annotation/**/*.cpp: derive each native processor from cova::Processor<Derived>.
   src/annotation/processors/**/*.cpp: one free void process(cova::Context&) per file.
   --fixed-cpp-outputs    Reserve one source per unit for static build graphs
   --processor-bundles    Also emit compilation entries for nested .cpp processors

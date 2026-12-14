@@ -1,18 +1,18 @@
 # 用同一组注解生成两个 C++ 接口
 
-[Batch.cpp](src/annotation/Batch.cpp) 里的两个处理器都继承 `cova::Processor`，共享同一份只读项目快照。业务代码直接标记 `#Component`、`#Update` 和 `#Ignore`。每个标记都是一个 `cova::Annotation` 字典。下面省略第一个处理器的函数体。
+[Batch.cpp](src/annotation/Batch.cpp) 里的两个处理器都继承 `cova::Processor<T>`，共享同一份只读项目快照。业务代码直接标记 `#Component`、`#Update` 和 `#Ignore`。每个标记都是一个 `cova::Annotation` 字典。下面省略第一个处理器的函数体。
 
 ```cpp
 #include <annotation.hpp>
 #include <string>
 
-struct GenerateUpdate : cova::Processor {
+struct GenerateUpdate : cova::Processor<GenerateUpdate> {
     void process(cova::Context& ctx) override {
         // 收集并排序调用，生成 game/BatchUpdate
     }
 };
 
-struct GenerateCount : cova::Processor {
+struct GenerateCount : cova::Processor<GenerateCount> {
     void process(cova::Context& ctx) override {
         int count = 0;
         for (const auto& cls : ctx.classes("Component")) {

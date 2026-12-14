@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-struct Updates : cova::Processor {
+struct Updates : cova::Processor<Updates> {
     void process(cova::Context& ctx) override {
         for (const auto& cls : ctx.classes("AutoUpdate")) {
             using Step = std::pair<int, std::string>;
@@ -22,5 +22,3 @@ struct Updates : cova::Processor {
         }
     }
 };
-
-COVA_PROCESSOR(Updates)

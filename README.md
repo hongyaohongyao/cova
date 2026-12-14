@@ -22,7 +22,7 @@ Cova keeps the C++ language, object model, libraries, and native compiler. It fo
 - **C++ syntax where it matters.** Ordinary classes, structs, functions, access specifiers, inheritance, and C++ library calls retain familiar syntax. Only `#` annotations are a language extension.
 - **Generated headers, not handwritten boilerplate.** Cova creates `.hpp`, `.fwd.hpp`, and `.cpp` files and handles common legal circular dependencies.
 - **Dictionary annotations.** `#Update(order = 10)` records metadata without declaring a custom annotation type.
-- **User-defined processors.** In `src/annotation/`, implement `cova::Processor` to inspect declarations and emit members, new source units, or carefully placed C++ fragments.
+- **User-defined processors.** In `src/annotation/`, implement `cova::Processor<T>` to inspect declarations and emit members, new source units, or carefully placed C++ fragments.
 - **Native interoperability.** Handwritten C++ includes generated headers such as `<game/Player.hpp>`. Both languages compile and link together.
 - **Git-submodule friendly.** Embed the Cova repository using `add_subdirectory()`. Your build first builds the host-side `covac`, then transpiles `.cova`, then compiles the application.
 
@@ -178,7 +178,7 @@ compile/run processors ◄────────┘                        │
                                        application
 ```
 
-Write processors in native `.cpp` files and register each class with `COVA_PROCESSOR(Type)` at global scope. See [Getter.cpp](src/annotation/Getter.cpp).
+Define `struct Getter : cova::Processor<Getter>` in a native `.cpp` file. Inheritance registers the processor automatically. See [Getter.cpp](src/annotation/Getter.cpp).
 
 Public include paths do **not** contain a `cova/` or `cpp/` prefix:
 

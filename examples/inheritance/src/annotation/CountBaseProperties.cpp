@@ -1,7 +1,7 @@
 #include <annotation.hpp>
 #include <string>
 
-struct CountBasePropertiesProcessor : cova::Processor {
+struct CountBasePropertiesProcessor : cova::Processor<CountBasePropertiesProcessor> {
     void process(cova::Context& ctx) override {
         for (const auto& cls : ctx.classes("CountBaseProperties")) {
             int count = 0;
@@ -16,5 +16,3 @@ struct CountBasePropertiesProcessor : cova::Processor {
         }
     }
 };
-
-COVA_PROCESSOR(CountBasePropertiesProcessor)

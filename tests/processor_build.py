@@ -50,7 +50,7 @@ cova_target_sources(client HOST_COVAC "{Path(covac).resolve().as_posix()}" HOST_
         # The first processor, a nested path, two units and a private dependency.
         put(ann / "Base.hpp", """#pragma once
 #include <annotation.hpp>
-struct Pass : cova::Processor {};""")
+template<class T> struct Pass : cova::Processor<T> {};""")
         helpers = '#include <Base.hpp>\nstruct Helper { Helper() = delete; };'
         rules_file = ann / "Rules.cpp"
         put(rules_file, helpers)
@@ -110,19 +110,17 @@ int main() { std::cout << answer(); }""")
         # stays the same, so all three edits must work without reconfiguration.
         configured = configures.read_bytes()
         rules = helpers + """
-struct One : Pass {
+struct One : Pass<One> {
     void process(cova::Context& ctx) override {
         ctx.addUnit("First", "int first() { return 3; }");
     }
 };
-class Two : public Pass {
+class Two : public Pass<Two> {
 public:
     void process(cova::Context& ctx) override {
         ctx.addUnit("Second", "int second() { return 4; }");
     }
-};
-COVA_PROCESSOR(One)
-COVA_PROCESSOR(Two)"""
+};"""
         put(rules_file, rules)
         put(main_file, """#include <iostream>
 #include <First.hpp>
@@ -150,13 +148,12 @@ constexpr long dialect = _MSVC_LANG;
 constexpr long dialect = __cplusplus;
 #endif""")
         put(rules_file, """#include <Dialect.hpp>
-struct Stamp : cova::Processor {
+struct Stamp : cova::Processor<Stamp> {
     void process(cova::Context& ctx) override {
         const int version = dialect >= 201703L ? 17 : dialect >= 201402L ? 14 : 11;
         ctx.addUnit("Standard", "int standard() { return " + std::to_string(version) + "; }");
     }
-};
-COVA_PROCESSOR(Stamp)""")
+};""")
         put(main_file, """#include <Standard.hpp>
 #include <iostream>
 int main() { std::cout << standard(); }""")
