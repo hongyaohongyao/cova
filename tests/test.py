@@ -1924,15 +1924,45 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
+    def test_optional_empty_annotation_arguments(self):
+        self.put("Check.cova", """struct Check : cova::Processor {
+            void process(cova::Context& ctx) override {
+                auto tags = ctx.annotations("Tag");
+                if (tags.size() != 2 || !tags[0].arguments().empty() || !tags[1].arguments().empty())
+                    ctx.error("expected two no-argument tags");
+            }
+        };""", self.annotation)
+        self.put("Guard.cova", """#private_scope() { constexpr int hidden = 1; }
+            #Tag struct A {};
+            #Tag() struct B {};
+            #if(0)
+            struct Pick { char x; };
+            #else
+            struct Pick { int x; };
+            #endif
+        """)
+        self.put("main.cpp", """#include <Guard.hpp>
+            int main() { return sizeof(Pick) != sizeof(int); }""")
+        self.generate("--allow-annotations", "--host-std", "11")
+        self.build_run()
+
+    def test_conditional_arity(self):
+        for directive in ("#if", "#elif", "#else(1)", "#endif(1)"):
+            with self.subTest(directive=directive):
+                self.put("Guard.cova", directive)
+                self.generate(error="wrong arguments")
+        self.put("Guard.cova", "#private_scope(1) { int x; }")
+        self.generate(error="expected #private_scope")
+
     def test_preprocessor_order(self):
         self.put("Pack.cova", """
 
             #if(1)
             #Pack(1)
             struct Variant { char x; int y; };
-            #else()
+            #else
             struct Variant { double d; };
-            #endif()
+            #endif
 
 
         """)

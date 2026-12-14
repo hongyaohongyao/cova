@@ -721,7 +721,11 @@ constexpr Processor<SourceState> source_steps[] = {
                                : nullptr);
      }},
     {"map subjects", materialize},
-    {"index declarations", [](SourceState &s) { s.project.index_types(s.first, s.input); }}};
+    {"index declarations", [](SourceState &s) {
+         if (s.context.conditional_snapshot)
+             s.project.units[s.unit].ordered = true;
+         s.project.index_types(s.first, s.input);
+     }}};
 } // namespace
 void finish_syntax(Project &p, vector<vector<Patch>> &groups) {
     auto builtins = std::move(groups.front());

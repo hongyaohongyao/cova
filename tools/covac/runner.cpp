@@ -233,6 +233,9 @@ void emit_snapshot(std::ostream& out, const Project& project) {
         if (!record(d.kind) && d.kind != Kind::Alias) continue;
         batch();
         emit_node(out, d, "project.types");
+        const auto first = project.named.find(d.key());
+        if (first != project.named.end() && &project.decls[first->second] != &d && project.units[d.unit].ordered)
+            out << "        project.types.back().conditionalAlternative = true;\n";
         for (const auto& m : d.members) {
             if (m.kind == Kind::Field || m.kind == Kind::Method) {
                 batch();

@@ -22,7 +22,7 @@ struct IncludeProcessor final : Processor {
 struct PrivateScopeProcessor final : Processor {
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("private_scope"))
-            if (tag.parent().type() != "annotation_block" || tag.field("arguments"))
+            if (tag.parent().type() != "annotation_block" || !tag.arguments().empty())
                 ctx.error(tag, "expected #private_scope { ... }");
     }
 };
@@ -67,7 +67,7 @@ struct DirectiveProcessor final : Processor {
                 ctx.error(tag, "unsupported directive #" + name);
             bool empty = pos == fallback || pos == close;
             auto args = tag.arguments();
-            if (!tag.field("arguments") || args.size() != (empty ? 0u : 1u))
+            if (args.size() != (empty ? 0u : 1u))
                 ctx.error(tag, "wrong arguments for #" + name);
             auto value = empty ? std::string() : args.front().text();
             if (value.find_first_of("\r\n") != std::string::npos)
@@ -79,7 +79,7 @@ struct DirectiveProcessor final : Processor {
             else if (pos == close)
                 stack.pop_back();
             else if (stack.back().ended)
-                ctx.error(tag, "conditional branch after #else()");
+                ctx.error(tag, "conditional branch after #else");
             else
                 stack.back().ended = pos == fallback;
             ctx.directive(tag, "#" + name + (empty ? "" : " " + value));

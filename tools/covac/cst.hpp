@@ -58,6 +58,7 @@ class Context {
     Tree syntax;
     vector<Attachment> subjects;
     vector<Node> tags;
+    bool conditional_snapshot = false;
     std::set<size_t> public_includes, directives;
     // Actions run when the corresponding declaration has been materialized.
     std::map<size_t, vector<std::function<void(Decl &)>>> actions;

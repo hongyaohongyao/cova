@@ -81,9 +81,9 @@ For a namespace, use `using namespace config;` for name lookup only. A bare `usi
 #if(defined(FAST))
 #Pack(1)
 struct Data { char tag; std::uint32_t id; };
-#else()
+#else
 struct Data { std::uint32_t id; };
-#endif()
+#endif
 ```
 
 普通作用域的 `#include("path")` 由内置 Processor 生成公开头引用，私有作用域的引用进入实现文件。路径使用正斜杠。条件注解还有 `#ifdef(NAME)`、`#ifndef(NAME)`、`#elif(expr)`。分支必须在同一作用域闭合，条件由目标 C++ 预处理器求值。不要在 Cova 中写原生宏定义或预处理指令。自定义注解使用 `#Name` 或 `#ns::Name(key = value)`，由 Processor 读取。原生库的宏调用与普通函数调用在语法上可能完全相同，编译器不会读取外部头文件来区分它们。
@@ -91,6 +91,8 @@ struct Data { std::uint32_t id; };
 `#private_scope` is built in and does not require annotation execution.
 
 ## Processors · 注解
+
+无参注解可省略括号。`#Tag` 与 `#Tag()` 等价，`#else`、`#endif` 和 `#private_scope { ... }` 也接受空括号。需要参数时仍须写括号，例如 `#if(DEBUG)`。Processor 用 `tag.arguments()` 读取参数，两种无参写法都返回空列表。
 
 业务代码的内置和用户 Processor 在同一轮顺序执行，读取同一份只读快照。所有输出等整轮成功才合并。例如 `#Pack(1) #Inspect(17) struct Data { char x; int y; };` 中的两个注解都指向同一个结构体。用户 Processor 可以检查原始参数和主体。
 

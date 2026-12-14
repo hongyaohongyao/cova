@@ -88,7 +88,11 @@ void expand(Context &c, string *snapshot) {
         auto found = ts_node_is_null(n) ? subjects.end() : subjects.find(ts_node_start_byte(n));
         if (found != subjects.end())
             tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);
-        if (!cova::detail::syntaxAnnotation(c.name(tag))) {
+        const auto name = c.name(tag);
+        // The snapshot index must allow alternative definitions before the processor round.
+        if (snapshot && cova::detail::DirectiveProcessor::positions().count(name))
+            c.conditional_snapshot = true;
+        if (!cova::detail::syntaxAnnotation(name)) {
             if (found == subjects.end())
                 error(c.syntax.where(tag), "annotation needs a subject");
             found->second->attributes.push_back(tag);

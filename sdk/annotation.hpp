@@ -288,6 +288,8 @@ template<bool StructTag> struct Record : Annotated {
     std::vector<Field> fields;
     std::vector<Method> methods;
     bool isStruct = StructTag;
+    // Keep every branch in classes(), with the compiler's first definition for lookup.
+    bool conditionalAlternative = false;
     ClassKind kind = StructTag ? ClassKind::Struct : ClassKind::Class;
     std::vector<Base> bases;
 };
@@ -324,7 +326,7 @@ struct Snapshot {
         index_.reserve(2 * types.size());
         for (std::size_t i = 0; i < types.size(); ++i) {
             const auto& name = types[i].qualified;
-            if (!name.empty() && !index_.emplace(name, i).second)
+            if (!name.empty() && !index_.emplace(name, i).second && !types[i].conditionalAlternative)
                 throw std::runtime_error("duplicate class " + name);
             if (!name.empty()) index_.emplace("::" + name, i);
         }
