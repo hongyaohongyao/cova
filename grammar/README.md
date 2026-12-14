@@ -2,11 +2,25 @@
 
 Normal builds use the checked-in ABI 14 parser and Tree-sitter runtime 0.25.0. No Node installation is required to build covac.
 
-For grammar changes, run `npm install --legacy-peer-deps` then `npm run generate` here with tree-sitter-cli 0.25.10. The scanner is copied from tree-sitter-cpp 0.23.4 with the external scanner symbol prefix changed from tree_sitter_cpp to tree_sitter_cova. Preserve both upstream licenses when updating.
+## Regenerate without Node.js
 
-Application annotations use a generic name and optional argument list. Adding a processor for another name does not require regeneration. Structural changes to the grammar do.
+Use Python 3 and tree-sitter-cli 0.27.3. From the repository root run
 
-Upstream 0.23.4 reports ERROR or MISSING on these declarations. Keep them covered when rebasing the grammar.
+```sh
+git submodule update --init third_party/tree-sitter-cpp
+python grammar/generate.py
+```
+
+An optional first argument specifies the CLI executable. The script downloads tree-sitter-c once using the submodule lockfile, verifies SHA-512 and caches the archive. The CLI runs the grammar with its built-in QuickJS. The scanner comes from the pinned submodule with the external symbol prefix changed to tree_sitter_cova.
+
+## Upgrade policy
+
+- Keep [tree-sitter-cpp](../third_party/tree-sitter-cpp) unmodified. The gitlink pins master at a reviewed commit.
+- [cpp.js](cpp.js) contains only C++ fixes adapted from [PR 375](https://github.com/tree-sitter/tree-sitter-cpp/pull/375) and [PR 386](https://github.com/tree-sitter/tree-sitter-cpp/pull/386), plus unnamed bit-fields. The unrelated C++26 changes and abstract type-id extensions are excluded.
+- [grammar.js](grammar.js) contains only Cova syntax. Processor names do not require parser regeneration.
+- On upgrade, drop upstreamed overrides and run [the six CST checks](../tests/cpp_grammar.cpp) and the integration suite. Update the licenses for changed upstream sources.
+
+Upstream c009222 reports ERROR or MISSING on these declarations. Keep them covered when rebasing the grammar.
 
 ```cpp
 struct Item { int n; int get(int) const; };
