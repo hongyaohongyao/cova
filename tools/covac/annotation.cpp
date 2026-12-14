@@ -34,16 +34,14 @@ void merge_processor_outputs(Project& p, const Options& opt, const vector<vector
     std::set<string> units;
     for (const auto& unit : p.units) units.insert(unit.rel);
     for (size_t i = 0; i < results.size(); ++i) {
-        string origin, bundle;
-        if (i < p.registry.processors.size()) {
-            origin = p.registry.processors[i].label();
-            if (opt.named_bundle) bundle = named_entry;
-        } else {
-            const auto& file = opt.processors.at(i - p.registry.processors.size());
-            origin = file.generic_string();
-            if (opt.processor_bundles)
-                bundle = "processor-units/" + file.lexically_relative(opt.processor_root).generic_string();
-        }
+        const auto& file = opt.processors.at(i);
+        const auto origin = file.generic_string();
+        string bundle;
+        const auto relative = file.lexically_relative(opt.processor_root);
+        if (opt.processor_bundles && !relative.empty() && *relative.begin() != "..")
+            bundle = "processor-units/" + relative.generic_string();
+        else if (opt.named_bundle)
+            bundle = named_entry;
         if (!bundle.empty()) p.bundles.try_emplace(bundle);
         for (const auto& patch : results[i]) {
             if (patch.kind == 'I') {
@@ -83,15 +81,12 @@ void merge_processor_outputs(Project& p, const Options& opt, const vector<vector
 }
 } // namespace
 
-void annotate(Project& p, const Project& host, const Options& opt) {
-    // The registration program and the processor program share private headers.
+void annotate(Project& p, const Options& opt) {
     auto host_includes = opt.annotation_includes;
     host_includes.insert(host_includes.end(), opt.includes.begin(), opt.includes.end());
     if (opt.named_bundle) p.bundles.try_emplace(named_entry);
-    if ((!host.decls.empty() || !opt.processors.empty()) && !opt.allow_annotations)
-        error(host.decls.empty() ? opt.processors.front().string() : host.decls.front().origin(),
-              "host definitions execute native code; use --allow-annotations for trusted projects");
-    if (!host.decls.empty()) p.registry = register_host(host, opt, host_includes);
+    if (!opt.processors.empty() && !opt.allow_annotations)
+        error(opt.processors.front().string(), "processors execute native code; use --allow-annotations for trusted projects");
 
     // Assign stable source handles and validate each annotated declaration.
     Targets targets(1); // Reserve zero for SDK objects with no source declaration.
@@ -120,11 +115,12 @@ void annotate(Project& p, const Project& host, const Options& opt) {
 
     // The host compiler also checks argument expressions when no processor consumes them.
     if (!p.deferred) return;
-    auto results = run_processors(p, opt, host_includes);
+    size_t executed = 0;
+    auto results = run_processors(p, opt, host_includes, executed);
     finish_syntax(p, results);
     index_snapshot();
     merge_processor_outputs(p, opt, results, targets);
     // Generated declarations take part in final dependency analysis only.
-    if (!results.empty()) std::cout << "Executed " << results.size() << " processor(s)\n";
+    if (executed) std::cout << "Executed " << executed << " processor(s)\n";
 }
 } // namespace covac

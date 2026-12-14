@@ -38,7 +38,7 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 1. **Parse each Cova buffer once** with Tree-sitter. Collect CST subjects, their source ranges and attached annotations. Generated member fragments use a class context.
 2. **Build the immutable SDK snapshot** from CST subjects and source buffers. Bind typed user arguments to declarations. Keep syntax annotations in the CST so paths and conditional expressions are never evaluated as host C++ arguments.
 3. **Run one processor round**. The generated runner invokes the built-in and project processors sequentially on the same snapshot with separate patch buffers. After all invocations succeed, merge syntax edits, refresh affected declarations from the retained trees, then merge SDK insertions and generated units. No processor sees another processor’s output in this round.
-4. **Split definitions** after the changes have been applied. Compose implementation signatures from CST fragments and resolve class-local result types against the updated member lists. Host definitions are split separately before their registration program is compiled.
+4. **Split definitions** after the changes have been applied. Compose implementation signatures from CST fragments and resolve class-local result types against the updated member lists.
 5. **Resolve dependencies and emit C++**. Resolve structural references and imports, sort definitions, then emit public and forward headers, implementation files and internal type headers.
 6. **Compile and link** generated and handwritten C++ with the native toolchain. Processor objects stay on the host.
 
@@ -50,14 +50,16 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 | --- | --- | --- |
 | Map grammar symbols to Cova roles | [schema.hpp](../tools/covac/schema.hpp) | Tree-sitter symbol IDs, bound once per grammar |
 | Project a declaration or a reference | [SubjectMapper](../tools/covac/subjects.cpp) | A role and CST fields, including the declarator chain |
-| Expand a built-in annotation | [SDK built-ins](../sdk/detail/builtins.hpp) | Annotation nodes in source order |
-| Add a project-specific annotation | [Processor SDK](../sdk/annotation.hpp) | An immutable project snapshot |
+| Expand a built-in annotation | [SDK built-ins](../tools/covac/processor/detail/builtins.hpp) | Annotation nodes in source order |
+| Add a project-specific annotation | [Processor SDK](../tools/covac/processor/annotation.hpp) | An immutable project snapshot |
 | Register a compiler pass | [pipeline.cpp](../tools/covac/pipeline.cpp) | A typed compilation context |
 | Plan dependencies, render or write files | [generator.cpp](../tools/covac/generator.cpp) | Subject references, unit plans and rendered files respectively |
 
 The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor` interface. [The bridge](../tools/covac/builtins.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. The runner reads a per-invocation binary sidecar alongside the patch output. Nodes are borrowed views into this snapshot. No Tree-sitter pointers or runtime libraries cross into the runner.
 
-The processor sources need to compile before project processors exist. These bootstrap inputs, generated fragments and builds without an enabled host runner use the same built-ins in-process. Generated fragments cannot introduce new user annotations. This keeps processor expansion non-recursive.
+The host compiler compiles the native files in `src/annotation` and the generated driver in a single invocation. `COVA_PROCESSOR(Type)` registers a factory callback during static initialization. The driver takes a copy of the registry and iterates it once. Built-ins run first. User entries follow sorted relative paths, preserving registration order within each source. Each callback creates its processor instance at invocation time. No registration executable or second host compilation is required.
+
+Native headers supply shared types and helpers. Cova business sources remain separate from the host. Generated fragments cannot introduce new user annotations and use built-ins in process.
 
 A [Subject](../tools/covac/project.hpp) carries a typed declaration kind. Its references, alias targets and imports carry a Name with a global flag and ordered identifier segments. For example, `::lib /* comment */ :: Item` has segments `lib` and `Item` and starts at global scope. Resolution walks parent scopes by removing a segment. Strings are produced for symbol table keys, SDK display and output. The original source buffers preserve spelling and comments independently.
 

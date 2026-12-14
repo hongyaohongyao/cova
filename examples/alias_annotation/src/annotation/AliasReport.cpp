@@ -1,5 +1,5 @@
-#include("annotation.hpp")
-#include("string")
+#include <annotation.hpp>
+#include <string>
 
 struct AliasReportProcessor : cova::Processor {
     void process(cova::Context& ctx) override {
@@ -19,3 +19,5 @@ struct AliasReportProcessor : cova::Processor {
             + std::to_string(count) + "; } }");
     }
 };
+
+COVA_PROCESSOR(AliasReportProcessor)

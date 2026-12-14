@@ -19,7 +19,7 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 | Normal includes and namespace imports | Public headers | Also visible to callers |
 | Template bodies and header-defined inline functions | Headers | Their dependencies must be visible there |
 | `#private_scope { ... }` and anonymous namespace helpers | Current implementation | Supply native dependencies explicitly |
-| `src/annotation/*.cova` | Native host processor | Executed during generation with explicit permission |
+| `src/annotation/*.cpp` | Native host processor | Executed during generation with explicit permission |
 | `src/cpp/` | Handwritten C++ | Compile with generated sources |
 
 ## Dependencies · 依赖和顺序
@@ -42,6 +42,8 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 - [Owner](generated.md#owner) ↔ [Pet](generated.md#pet) uses pointers in both directions. covac supplies forward declarations. Dereferencing `pet` in the method body requires its definition in the implementation. Two objects cannot contain each other by value.
 - [Rules](generated.md#rules) defines `limit` before `base`. Follow the includes from the header for `limit` to the declaration of `base`. A cyclic initializer still has no valid order. Friendship lets `Inspector` read the private value. It does not make the field public.
 - [Types](generated.md#types) combines `struct alignas(8) Record`, nested `Data`, scoped `State`, and a class template with a multi-variable declaration. The native test checks alignment and reads the nested values. Both Types and Pet are header-only. The test checks that neither emits a CPP.
+
+依赖按名称查找后的完全限定名建立。显式的 `::blue::pick` 从全局查找，`pick` 结合当前命名空间与 using 查找。两者若解析到同一符号，内部键均为 `blue::pick`。同名的 `red::pick` 单独维护。同一完全限定名下的函数按重载集合维护依赖，具体重载由 C++ 编译器选择。业务代码的内联辅助函数检查也使用这个规则。原生 Processor 的名称查找由宿主 C++ 编译器完成。
 
 相互引用的指针可以依靠自动前置声明。按值字段、基类以及需要访问成员的表达式需要完整类型。
 枚举项要按所属作用域使用，例如 `demo::Record::State::ready`。模板实例化时要能看到模板体和依赖。
@@ -70,7 +72,7 @@ For a namespace, use `using namespace config;` for name lookup only. A bare `usi
 
 ### Cova 2
 
-`.cova` files use annotations exclusively. Native preprocessor directives are rejected in all scopes, including processor sources. Use one declarator per declaration. Use constants, inline functions or a processor instead of defining a textual macro. Ordinary C++ headers and generated files retain native syntax.
+`.cova` files use annotations exclusively. Native preprocessor directives are rejected inside Cova. Processor implementation files are ordinary C++ and use native directives. Use one declarator per declaration. Use constants, inline functions or a processor instead of defining a textual macro. Ordinary C++ headers and generated files retain native syntax.
 
 ```cpp
 #include("cstdint")
@@ -92,11 +94,17 @@ struct Data { std::uint32_t id; };
 
 ## Processors · 注解
 
+在 `src/annotation` 下新建原生 C++ 文件，例如 `Inspect.cpp`。使用 `#include <annotation.hpp>`，在全局作用域用 `COVA_PROCESSOR(Inspect)` 注册。命名空间里的类要写完整名称，例如 `COVA_PROCESSOR(rules::Inspect)`。可以在同一个文件中注册多个类。辅助类无需注册。共享声明请放在 C++ 头文件中。旧的 `.cova` 处理器输入会报错。
+
+静态初始化把回调放入注册表。执行程序先调用内置规则，再按相对路径和文件内注册顺序调用用户处理器。添加处理器无需编辑 `main()`。保留的 `src/annotation/processors/` 子目录用于独立的自由函数入口，每个文件提供一个 `void process(cova::Context&)`。
+
 无参注解可省略括号。`#Tag` 与 `#Tag()` 等价，`#else`、`#endif` 和 `#private_scope { ... }` 也接受空括号。需要参数时仍须写括号，例如 `#if(DEBUG)`。Processor 用 `tag.arguments()` 读取参数，两种无参写法都返回空列表。
 
 业务代码的内置和用户 Processor 在同一轮顺序执行，读取同一份只读快照。所有输出等整轮成功才合并。例如 `#Pack(1) #Inspect(17) struct Data { char x; int y; };` 中的两个注解都指向同一个结构体。用户 Processor 可以检查原始参数和主体。
 
 ```cpp
+#include <annotation.hpp>
+
 struct Inspect : cova::Processor {
     void process(cova::Context& ctx) override {
         for (auto tag : ctx.annotations("Inspect")) {
@@ -107,15 +115,17 @@ struct Inspect : cova::Processor {
         }
     }
 };
+
+COVA_PROCESSOR(Inspect)
 ```
 
 - `ctx.annotations()` 按输入文件和源码顺序返回所有注解。传入名字可筛选。独立指令不保证有主体，先判断 `tag.subject()` 是否有效。
 - `ctx.roots()` 和 `ctx.root(fileId)` 访问原始语法树。对 SDK 类、字段、方法或函数调用 `ctx.cst(item)` 可以回到语法节点。
 - `field("name")`、`parent()`、`firstChild()`、`nextSibling()` 和 `children()` 用于导航。`children(true)` 只取具名子节点。`arguments()` 排除注释并保留原始表达式节点。需要求值结果时使用声明的 `annotation("Inspect").get<int>(0)`。
 - `text()` 取原文，`span()` 给出文件编号和 UTF-8 字节区间 `[begin, end)`。节点只在快照有效期内可用。用 `ctx.wrap(tag, before, after)` 包裹主体，或用 `ctx.addInclude(tag, path)` 在注解处生成引用。同一位置的重复指令会报错。
-- Processor 自身的源码先由内置规则引导编译。生成的片段不会递归触发用户 Processor。完整混合示例见 [test_same_round_builtin_and_custom_cst](../tests/test.py)。
+- 生成的片段不会递归触发用户 Processor。完整混合示例见 [test_same_round_builtin_and_custom_cst](../tests/test.py)。
 
-[Dictionary](../examples/dictionary/src/annotation/Updates.cova) reads `#Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
+[Dictionary](../examples/dictionary/src/annotation/Updates.cpp) reads `#Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
 
 [Godot](../examples/godot_macro) shows two distinct insertion points. `ctx.insertCpp` inserts the GDCLASS macro immediately inside the class. `ctx.addMember` adds a method that goes through declaration and implementation generation.
 The native entry registers the class at scene initialization. The script checks the result through ClassDB.

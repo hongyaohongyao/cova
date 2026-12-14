@@ -10,6 +10,8 @@
 #endif
 
 #include <cstddef>
+#include <algorithm>
+#include <set>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -533,12 +535,45 @@ void invokeProcessor(Context& ctx) {
     static_cast<Processor&>(instance).process(ctx);
 }
 
-// Legacy free functions use the same processor dispatch as named types.
-template<void (*Entry)(Context&)>
-struct FunctionProcessor final : Processor {
-    void process(Context& ctx) override { Entry(ctx); }
+struct ProcessorEntry {
+    std::size_t source;
+    std::string name;
+    void (*invoke)(Context&);
 };
+inline std::vector<ProcessorEntry>& entries() {
+    static std::vector<ProcessorEntry> list;
+    return list;
+}
+
+struct Registration {
+    Registration(std::size_t source, const char* name, void (*invoke)(Context&)) {
+        entries().push_back({source, name, invoke});
+    }
+};
+
+// Each source is compiled once. Within one translation unit dynamic initialization
+// follows declaration order. Across translation units use the sorted input manifest.
+inline std::vector<ProcessorEntry> processorList() {
+    auto list = entries();
+    std::stable_sort(list.begin(), list.end(), [](const ProcessorEntry& a, const ProcessorEntry& b) {
+        return a.source < b.source;
+    });
+    std::set<std::string> names;
+    for (const auto& entry : list)
+        if (!names.insert(entry.name).second)
+            throw std::runtime_error("duplicate host type " + entry.name);
+    return list;
+}
 } // namespace detail
 } // namespace cova
 
 #undef COVA_SDK_LANG
+
+#ifndef COVA_SOURCE_INDEX
+#define COVA_SOURCE_INDEX 0
+#endif
+#define COVA_JOIN_IMPL(a, b) a##b
+#define COVA_JOIN(a, b) COVA_JOIN_IMPL(a, b)
+#define COVA_PROCESSOR(...) \
+    static const ::cova::detail::Registration COVA_JOIN(cova_registration_, __LINE__)( \
+        COVA_SOURCE_INDEX, #__VA_ARGS__, &::cova::detail::invokeProcessor<__VA_ARGS__>);

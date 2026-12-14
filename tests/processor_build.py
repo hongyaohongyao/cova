@@ -51,8 +51,8 @@ cova_target_sources(client HOST_COVAC "{Path(covac).resolve().as_posix()}" HOST_
         put(ann / "Base.hpp", """#pragma once
 #include <annotation.hpp>
 struct Pass : cova::Processor {};""")
-        helpers = '#include("Base.hpp")\nstruct Helper { Helper() = delete; };'
-        rules_file = ann / "Rules.cova"
+        helpers = '#include <Base.hpp>\nstruct Helper { Helper() = delete; };'
+        rules_file = ann / "Rules.cpp"
         put(rules_file, helpers)
         put(app, "#Value(x = 7) struct Test {};")
         put(ann / "Offset.hpp", "constexpr int offset = 3;")
@@ -120,7 +120,9 @@ public:
     void process(cova::Context& ctx) override {
         ctx.addUnit("Second", "int second() { return 4; }");
     }
-};"""
+};
+COVA_PROCESSOR(One)
+COVA_PROCESSOR(Two)"""
         put(rules_file, rules)
         put(main_file, """#include <iostream>
 #include <First.hpp>
@@ -147,13 +149,14 @@ constexpr long dialect = _MSVC_LANG;
 #else
 constexpr long dialect = __cplusplus;
 #endif""")
-        put(rules_file, """#include("Dialect.hpp")
+        put(rules_file, """#include <Dialect.hpp>
 struct Stamp : cova::Processor {
     void process(cova::Context& ctx) override {
         const int version = dialect >= 201703L ? 17 : dialect >= 201402L ? 14 : 11;
         ctx.addUnit("Standard", "int standard() { return " + std::to_string(version) + "; }");
     }
-};""")
+};
+COVA_PROCESSOR(Stamp)""")
         put(main_file, """#include <Standard.hpp>
 #include <iostream>
 int main() { std::cout << standard(); }""")
@@ -164,7 +167,7 @@ int main() { std::cout << standard(); }""")
         check(14 if Path(cxx).stem.lower() in ("cl", "clang-cl") else 11)
         put(main_file, original)
 
-        # Only private headers remain. The last host .cova disappeared.
+        # Only private headers remain. The last host .cpp disappeared.
         rules_file.unlink()
         put(app, "struct Test {};")
         check(0)

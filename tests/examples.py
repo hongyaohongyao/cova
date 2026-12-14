@@ -80,7 +80,7 @@ def verify(covac, cxx, update=False, godot=None):
         print("Checking", project.name, flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out"
-            opts = ["--sdk", ROOT / "sdk", "--host-cxx", cxx, "--allow-annotations"]
+            opts = ["--sdk", ROOT / "tools/covac/processor", "--host-cxx", cxx, "--allow-annotations"]
             run(covac, "transpile", project, "-o", out, *opts, cwd=tmp)
             if project.name == "godot_macro" and godot:
                 godot_run(project, out, *godot)

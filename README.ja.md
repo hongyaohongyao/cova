@@ -156,7 +156,7 @@ cova_target_sources(game ALLOW_ANNOTATIONS HOST_STD 11)
 ## ビルドの流れ
 
 ```text
-src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
+src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
          │                       │                        │
          │                       ▼                        │
          │                   宣言の収集                   │
@@ -174,6 +174,8 @@ src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
                                            ▼
                                        アプリケーション
 ```
+
+Processor はネイティブの `.cpp` に記述し、グローバルスコープで `COVA_PROCESSOR(型名)` を使って登録します。[Getter.cpp](src/annotation/Getter.cpp) を参照してください。
 
 公開 include パスには **`cova/` または `cpp/` の接頭辞を付けません**。
 

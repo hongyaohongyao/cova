@@ -69,7 +69,10 @@ else()
 endif()
 
 if(NOT COVA_TOOL_ONLY)
-    add_subdirectory(sdk)
+    add_library(cova_sdk INTERFACE)
+    add_library(cova::sdk ALIAS cova_sdk)
+    target_compile_features(cova_sdk INTERFACE cxx_std_11)
+    target_include_directories(cova_sdk INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/tools/covac/processor")
     include(cmake/Cova.cmake)
 endif()
 option(COVA_GAME "Build the mixed and processor demos" OFF)
@@ -95,20 +98,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
             add_test(NAME type_ref_demo COMMAND type_ref_demo)
             add_test(NAME alias_annotation_demo COMMAND alias_annotation_demo)
             if(NOT CMAKE_CROSSCOMPILING)
-                set(sdk_fixture "${CMAKE_CURRENT_BINARY_DIR}/sdk_fixture")
-                add_custom_command(OUTPUT "${sdk_fixture}/out/src/Batch.cpp" "${sdk_fixture}/out/src/Getter.cpp"
-                    COMMAND ${CMAKE_COMMAND} -E make_directory "${sdk_fixture}/input"
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${CMAKE_CURRENT_SOURCE_DIR}/src/annotation/Getter.cova"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/examples/batch/src/annotation/Batch.cova"
-                        "${sdk_fixture}/input"
-                    COMMAND covac transpile "${sdk_fixture}/input" -o "${sdk_fixture}/out"
-                    DEPENDS covac src/annotation/Getter.cova examples/batch/src/annotation/Batch.cova
-                    VERBATIM)
                 function(cova_sdk_test name standard)
-                    add_executable(${name} tests/native_sdk.cpp
-                        "${sdk_fixture}/out/src/Batch.cpp" "${sdk_fixture}/out/src/Getter.cpp")
-                    target_include_directories(${name} PRIVATE "${sdk_fixture}/out/include")
+                    add_executable(${name} tests/native_sdk.cpp)
                     target_link_libraries(${name} PRIVATE cova::sdk)
                     set_target_properties(${name} PROPERTIES CXX_STANDARD ${standard}
                         CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
@@ -148,6 +139,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
     install(TARGETS covac RUNTIME DESTINATION bin)
-    install(DIRECTORY sdk/ DESTINATION share/cova/sdk)
+    install(DIRECTORY tools/covac/processor/ DESTINATION share/cova/tools/covac/processor)
     install(FILES cmake/Cova.cmake DESTINATION share/cova/cmake)
 endif()

@@ -1,8 +1,8 @@
-#include("annotation.hpp")
-#include("algorithm")
-#include("string")
-#include("utility")
-#include("vector")
+#include <annotation.hpp>
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
 
 struct Updates : cova::Processor {
     void process(cova::Context& ctx) override {
@@ -22,3 +22,5 @@ struct Updates : cova::Processor {
         }
     }
 };
+
+COVA_PROCESSOR(Updates)

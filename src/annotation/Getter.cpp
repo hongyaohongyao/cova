@@ -1,5 +1,5 @@
-#include("annotation.hpp")
-#include("string")
+#include <annotation.hpp>
+#include <string>
 
 // Built for the host. The field's owner is qualified, e.g. game::Player.
 struct GetterProcessor : cova::Processor {
@@ -15,3 +15,5 @@ struct GetterProcessor : cova::Processor {
         }
     }
 };
+
+COVA_PROCESSOR(GetterProcessor)

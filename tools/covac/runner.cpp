@@ -252,81 +252,29 @@ struct Program {
     std::vector<string> extra_sources;
 };
 
-// The SDK identifies processors in source order. Keep the native definitions
-// dependency-ordered without changing which processor runs first.
-string host_source(const Project& host) {
-    std::ostringstream out;
-    std::set<string> headers;
-    for (const auto& u : host.units)
-        for (const auto& line : u.includes)
-            if (headers.insert(line).second) out << line << '\n';
-    auto emit = [&](const Decl& d, const string& text) {
-        if (text.empty()) return;
-        std::ostringstream prefix;
-        source_line(prefix, d.origin());
-        out << namespace_block(d.ns, prefix.str() + text);
-    };
-    std::map<string, vector<size_t>> symbols;
-    for (size_t i = 0; i < host.decls.size(); ++i) {
-        const auto& d = host.decls[i];
-        if (record(d.kind)) emit(d, spelling(d.kind) + " " + d.name + ";");
-        if (!d.name.empty()) symbols[d.name].push_back(i);
-    }
-    // Emit declarations before their uses, including aliases and helpers
-    // from later files. Registration keeps the original declaration order.
-    vector<bool> visited(host.decls.size());
-    auto define = [&](auto&& self, size_t i) -> void {
-        if (visited[i]) return;
-        visited[i] = true;
-        const auto& d = host.decls[i];
-        for (const auto& use : d.uses) {
-            const auto& word=use.qualified.leaf();
-            auto found = symbols.find(word);
-            if (found == symbols.end() || word == d.name) continue;
-            for (auto dep : found->second) self(self, dep);
-        }
-        if (d.kind == Kind::Function && !d.impl.empty())
-            emit(d, "inline " + d.header);
-        else if (d.kind == Kind::Local && d.header.empty())
-            emit(d, d.impl);
-        else
-            emit(d, d.header);
-    };
-    for (size_t i = 0; i < host.decls.size(); ++i) define(define, i);
-    // Helper bodies are shared by the legacy wrapper translation units.
-    for (const auto& d : host.decls) {
-        if (!d.impl.empty() && !d.header.empty())
-            emit(d, d.kind == Kind::Local ? d.impl : "inline " + d.impl);
-    }
-    return out.str();
-}
-
-Program processor_source(const Project& project, const std::vector<fs::path>& processors) {
-    const auto& registry = project.registry;
+Program processor_source(const Project& project, const Options& options) {
+    const auto& processors = options.processors;
     Program program;
     std::ostringstream out;
-    out << "#include <annotation.hpp>\n#include <detail/builtins.hpp>\n#include <fstream>\n" << registry.source;
+    out << "#include <annotation.hpp>\n#include <detail/builtins.hpp>\n#include <fstream>\n";
 
-    // Each legacy processor has a private process() in its own translation unit.
-    // Only the named bridges have external linkage. A single processor can use
-    // the driver's translation unit directly and reuse the host binary cache.
-    if (!processors.empty()) {
-        const auto definitions = out.str();
-        for (size_t i = 0; i < processors.size(); ++i) {
-            const auto path = processors[i].generic_string();
-            if (path.find_first_of("\"\n\r") != string::npos)
-                error(path, "invalid processor include path");
-            const auto bridge = "void covac_process_" + std::to_string(i) + "(cova::Context& ctx)";
-            const auto wrapper = "\nstatic void process(cova::Context&);\n#include \"" + path +
-                                 "\"\n" + bridge + " { ::cova::detail::invokeProcessor<"
-                                 "::cova::detail::FunctionProcessor<&::process>>(ctx); }\n";
-            if (processors.size() == 1) {
-                out << wrapper;
-            } else {
-                out << bridge << ";\n";
-                program.extra_sources.push_back(definitions + wrapper);
-            }
-        }
+    // Include each source exactly once. Separate translation units keep file-local
+    // helpers private. The single-source case can use the cached driver directly.
+    for (size_t i = 0; i < processors.size(); ++i) {
+        const auto path = processors[i].generic_string();
+        if (path.find_first_of("\"\n\r") != string::npos)
+            error(path, "invalid processor include path");
+        const auto rel = processors[i].lexically_relative(options.processor_root);
+        const bool free_function = !rel.empty() && *rel.begin() != "..";
+        std::ostringstream wrapper;
+        wrapper << "#include <annotation.hpp>\n#undef COVA_SOURCE_INDEX\n#define COVA_SOURCE_INDEX " << i+1 << "\n";
+        if (free_function) wrapper << "static void process(cova::Context&);\n";
+        wrapper << "#include \"" << path << "\"\n";
+        if (free_function)
+            wrapper << "static const ::cova::detail::Registration native_entry("
+                    << i+1 << ", " << literal(path) << ", &process);\n";
+        if (processors.size() == 1) out << wrapper.str();
+        else program.extra_sources.push_back(wrapper.str());
     }
 
     // Output uses lengths, not delimiters in the emitted source. Standard
@@ -354,17 +302,21 @@ int main(int argc, char** argv) {
 )HOST";
     emit_snapshot(out, project);
     out << "        project.loadSyntax(std::string(argv[1]) + \".cst\", " << project.syntax_snapshots.size() << ");\n";
-    auto invoke = [&](const string& label, const string& entry) {
-        out << "        current = " << literal(label) << ";\n"
-            << "        { cova::Context ctx(current, project);\n"
-            << "          " << entry << "(ctx);\n"
-            << "          covac_write(ctx, output); }\n";
-    };
-    invoke("Cova builtins", "::cova::detail::invokeBuiltins");
-    for (const auto& proc : registry.processors)
-        invoke(proc.label(), "::cova::detail::invokeProcessor<::" + proc.key + ">");
-    for (size_t i = 0; i < processors.size(); ++i)
-        invoke(processors[i].generic_string(), "covac_process_" + std::to_string(i));
+    out << "        const char* sources[] = {\"Cova builtins\"";
+    for (const auto& file : processors) out << ", " << literal(file.generic_string());
+    out << R"HOST(};
+        const auto entries = cova::detail::processorList();
+        output << entries.size() << '\n';
+        for (const auto& entry : entries) {
+            if (entry.source >= sizeof(sources) / sizeof(*sources))
+                throw std::runtime_error("invalid processor source");
+            current = sources[entry.source];
+            cova::Context ctx(current, project);
+            entry.invoke(ctx);
+            output << entry.source << '\n';
+            covac_write(ctx, output);
+        }
+)HOST";
     out << R"HOST(
 #line 1 "cova-processor-exit"
         output.close();
@@ -482,12 +434,18 @@ string fingerprint(const fs::path& dir, const fs::path& sdk, const std::vector<s
 }
 #endif
 
-std::vector<std::vector<Patch>> read_patches(const fs::path& path, size_t calls) {
+std::vector<std::vector<Patch>> read_patches(const fs::path& path, size_t files, size_t& executed) {
     std::ifstream input(path, std::ios::binary);
     const auto size = fs::file_size(path);
-    std::vector<std::vector<Patch>> groups(calls);
+    std::vector<std::vector<Patch>> groups(files + 1);
     auto invalid = [] { throw std::runtime_error("invalid annotation runner output"); };
-    for (auto& group : groups) {
+    size_t calls;
+    if (!(input >> calls) || input.get() != '\n' || calls > size) invalid();
+    for (size_t i = 0; i < calls; ++i) {
+        size_t source;
+        if (!(input >> source) || input.get() != '\n' || source > files) invalid();
+        auto& group = groups[source];
+        if (source) ++executed;
         size_t count;
         if (!(input >> count) || input.get() != '\n' || count > size) invalid();
         while (count--) {
@@ -507,7 +465,7 @@ std::vector<std::vector<Patch>> read_patches(const fs::path& path, size_t calls)
 
 fs::path run_host(const Program& program, const fs::path& work, const fs::path& sdk,
                   const string& cxx, const string& standard, const std::vector<fs::path>& includes,
-                  const string& output_name = "patches.dat", const std::vector<string>* syntax = nullptr) {
+                  const std::vector<string>& syntax) {
     if (!fs::is_regular_file(sdk / "annotation.hpp"))
         throw std::runtime_error("missing annotation SDK under " + sdk.string());
     const auto directory = fs::absolute(work);
@@ -527,7 +485,7 @@ fs::path run_host(const Program& program, const fs::path& work, const fs::path& 
 #else
     const auto exe = directory / "runner";
 #endif
-    const auto output = directory / output_name;
+    const auto output = directory / "patches.dat";
 
     auto driver = fs::path(cxx).stem().string();
     std::transform(driver.begin(), driver.end(), driver.begin(),
@@ -589,11 +547,11 @@ fs::path run_host(const Program& program, const fs::path& work, const fs::path& 
     } else {
         std::cout << "Reused host annotation runner\n";
     }
-    if (syntax) {
+    {
         std::ofstream sidecar;
         sidecar.exceptions(std::ios::failbit | std::ios::badbit);
         sidecar.open(output.string() + ".cst", std::ios::binary);
-        for (const auto& tree : *syntax) sidecar.write(tree.data(), tree.size());
+        for (const auto& tree : syntax) sidecar.write(tree.data(), tree.size());
     }
     fs::remove(output);
     execute({exe.string(), output.string()}, "executing host annotation runner");
@@ -601,42 +559,10 @@ fs::path run_host(const Program& program, const fs::path& work, const fs::path& 
 }
 } // namespace
 
-HostRegistry register_host(const Project& host, const Options& opt, const vector<fs::path>& includes) {
-    HostRegistry registry;
-    registry.source = host_source(host);
-    vector<const Decl*> candidates;
-    std::ostringstream out;
-    out << "#include <annotation.hpp>\n#include <fstream>\n" << registry.source
-        << R"HOST(
-#line 1 "cova-registration"
-int main(int argc, char** argv) {
-    if (argc != 2) return 2;
-    std::ofstream output(argv[1], std::ios::binary);
-)HOST";
-    for (const auto& d : host.decls) {
-        if (!record(d.kind)) continue;
-        candidates.push_back(&d);
-        source_line(out, d.origin());
-        out << "    output.put(::cova::detail::registerType<::" << d.key() << ">() ? '1' : '0');\n";
-    }
-    out << "    output.close();\n    return output ? 0 : 1;\n}\n";
-    auto path = run_host({out.str(), {}}, opt.out / "host" / "registry", opt.sdk, opt.host,
-                         opt.host_std, includes, "processors.dat");
-    const auto flags = read_file(path);
-    if (flags.size() != candidates.size()) error(path.string(), "invalid SDK registration count");
-    for (size_t i = 0; i < candidates.size(); ++i) {
-        const auto& d = *candidates[i];
-        if (flags[i] == '1') registry.processors.push_back({d.key(), d.origin()});
-        else if (flags[i] != '0') error(d.origin(), "invalid processor registration result");
-    }
-    return registry;
-}
-
 std::vector<std::vector<Patch>> run_processors(const Project& project, const Options& opt,
-                                               const std::vector<fs::path>& includes) {
-    const auto& registry = project.registry;
-    auto path = run_host(processor_source(project, opt.processors),
-                         opt.out / "host" / "processors", opt.sdk, opt.host, opt.host_std, includes, "patches.dat", &project.syntax_snapshots);
-    return read_patches(path, 1 + registry.processors.size() + opt.processors.size());
+                                               const std::vector<fs::path>& includes, size_t& executed) {
+    auto path = run_host(processor_source(project, opt),
+                         opt.out / "host" / "processors", opt.sdk, opt.host, opt.host_std, includes, project.syntax_snapshots);
+    return read_patches(path, opt.processors.size(), executed);
 }
 } // namespace covac

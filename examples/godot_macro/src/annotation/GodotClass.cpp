@@ -1,4 +1,4 @@
-#include("annotation.hpp")
+#include <annotation.hpp>
 
 struct GodotClassProcessor : cova::Processor {
     void process(cova::Context& ctx) override {
@@ -17,3 +17,5 @@ struct GodotClassProcessor : cova::Processor {
         }
     }
 };
+
+COVA_PROCESSOR(GodotClassProcessor)

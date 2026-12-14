@@ -1,9 +1,9 @@
-#include("annotation.hpp")
-#include("algorithm")
-#include("map")
-#include("string")
-#include("tuple")
-#include("vector")
+#include <annotation.hpp>
+#include <algorithm>
+#include <map>
+#include <string>
+#include <tuple>
+#include <vector>
 
 struct GenerateUpdate : cova::Processor {
     void process(cova::Context& ctx) override {
@@ -57,3 +57,6 @@ struct GenerateCount : cova::Processor {
                     + std::to_string(count) + "; } }");
     }
 };
+
+COVA_PROCESSOR(GenerateUpdate)
+COVA_PROCESSOR(GenerateCount)

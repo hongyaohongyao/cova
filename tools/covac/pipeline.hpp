@@ -14,7 +14,6 @@ template <class State, size_t N> void run_pipeline(State &state, const Processor
 }
 struct Compilation {
     Project &program;
-    Project &host;
     const Options &options;
 };
 void compile_project(Compilation);

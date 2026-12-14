@@ -460,8 +460,7 @@ struct SubjectMapper {
             d.kind = Kind::Local;
             d.definition.kind = Decl::Definition::Kind::internal;
         } else if (d.is_constexpr) {
-            if (input != Input::host)
-                d.definition.kind = Decl::Definition::Kind::constant;
+            d.definition.kind = Decl::Definition::Kind::constant;
         } else if (!d.is_inline && n.find(Form::Storage).token() != Form::Extern) {
             if (n.get("type").token() == Form::Auto)
                 fail(n, "global auto requires an inline definition");
@@ -522,7 +521,7 @@ struct SubjectMapper {
     void raw(Syntax, Frame &, Decl &) {}
     void accessLabel(Syntax n, Frame &f, Decl &) { f.access = text(n); }
     void hidden(Syntax n, Frame &f, Decl &) {
-        if (f.owner || input == Input::host)
+        if (f.owner)
             fail(n, "visibility blocks require file or namespace scope");
         auto body = n.get("body");
         privateImports(body, f.ns);
@@ -553,8 +552,7 @@ struct SubjectMapper {
         if (f.owner)
             return;
         import(n, f.ns, false);
-        if (input != Input::host)
-            d.kind = Kind::Skip;
+        d.kind = Kind::Skip;
     }
     void alias(Syntax n, Frame &, Decl &d) {
         const bool usingForm = bool(n.get("name"));
@@ -602,7 +600,7 @@ struct SubjectMapper {
         }
         if (!f.owner && n.get("name").kind() == Form::QualifiedIdentifier)
             return nested(n, d);
-        if (!record(d.kind) || input == Input::host)
+        if (!record(d.kind))
             return;
         d.header = range(n.begin(), body.begin());
         bases(d, n.find(Form::BaseClassClause));
@@ -665,7 +663,7 @@ struct SubjectMapper {
             (this->*binding.map)(n, frame, d);
             if (d.kind == Kind::Skip)
                 return;
-            if (record(d.kind) && input != Input::host) {
+            if (record(d.kind)) {
                 auto body = n.get("body");
                 n.each([&](Syntax c) {
                     if (c.begin() != body.begin())
@@ -724,7 +722,7 @@ constexpr Processor<SourceState> source_steps[] = {
     {"index declarations", [](SourceState &s) {
          if (s.context.conditional_snapshot)
              s.project.units[s.unit].ordered = true;
-         s.project.index_types(s.first, s.input);
+         s.project.index_types(s.first);
      }}};
 } // namespace
 void finish_syntax(Project &p, vector<vector<Patch>> &groups) {
@@ -765,7 +763,7 @@ void finish_syntax(Project &p, vector<vector<Patch>> &groups) {
             SourceState state{c,  p,    i, p.decls.size(), 0, c.syntax.source, c.syntax.file, Input::business,
                               ns, owner};
             materialize(state);
-            p.index_types(state.first, Input::business);
+            p.index_types(state.first);
         }
         p.resolve_types();
     }

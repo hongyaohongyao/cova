@@ -158,7 +158,7 @@ cova_target_sources(game ALLOW_ANNOTATIONS HOST_STD 11)
 ## 编译流程
 
 ```text
-src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
+src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
          │                       │                        │
          │                       ▼                        │
          │                   收集声明                     │
@@ -176,6 +176,8 @@ src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
                                            ▼
                                          App
 ```
+
+使用原生 `.cpp` 编写处理器。在全局作用域写 `COVA_PROCESSOR(类型名)` 即可注册，无需修改入口。参见 [Getter.cpp](src/annotation/Getter.cpp)。
 
 公开头文件路径**不带 `cova/` 或 `cpp/` 目录前缀**：
 

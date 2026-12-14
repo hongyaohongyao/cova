@@ -1,4 +1,4 @@
-#include "../../sdk/detail/builtins.hpp"
+#include "processor/detail/builtins.hpp"
 #include "cst.hpp"
 #include <sstream>
 
@@ -105,7 +105,8 @@ void expand(Context &c, string *snapshot) {
     } else {
         cova::Context ctx(c.syntax.file, project);
         try {
-            cova::detail::invokeBuiltins(ctx);
+            for (const auto &entry : cova::detail::processorList())
+                entry.invoke(ctx);
         } catch (const std::exception &e) {
             error(c.syntax.file, e.what());
         }

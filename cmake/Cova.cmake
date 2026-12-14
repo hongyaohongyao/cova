@@ -3,7 +3,7 @@ include_guard(GLOBAL)
 # cova_target_sources(my_app [ROOT src/cova] [CPP_ROOT src/cpp] [NO_AUTO_CPP] [ALLOW_ANNOTATIONS]
 #     [ANNOTATION_ROOT src/annotation] [ANNOTATION_INCLUDE_DIRS host-extra ...]
 #     [INCLUDE_DIRS extra ...] [DEPENDS extra-inputs ...]
-#     [HOST_COVAC /path/to/covac] [HOST_CXX /path/to/c++] [HOST_STD 11|14|17|20] [SDK sdk])
+#     [HOST_COVAC /path/to/covac] [HOST_CXX /path/to/c++] [HOST_STD 11|14|17|20] [SDK include_root])
 #
 # Each call owns one output tree. DEPENDS lists inputs read by native
 # annotation code, e.g. a schema or headers outside the annotation SDK.
@@ -40,7 +40,7 @@ function(cova_target_sources target)
     if(ARG_SDK)
         get_filename_component(sdk "${ARG_SDK}" ABSOLUTE)
     else()
-        get_filename_component(sdk "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../sdk" ABSOLUTE)
+        get_filename_component(sdk "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/covac/processor" ABSOLUTE)
     endif()
 
     if(ARG_HOST_COVAC)
@@ -116,19 +116,25 @@ function(cova_target_sources target)
     endif()
     if(annotation_dir)
         # Register even when absent, so adding the first host source triggers a rescan.
-        file(GLOB_RECURSE annotation_sources CONFIGURE_DEPENDS "${annotation_dir}/*.cova")
+        file(GLOB_RECURSE obsolete CONFIGURE_DEPENDS "${annotation_dir}/*.cova")
+        if(obsolete)
+            message(FATAL_ERROR "Processor sources must be native .cpp files: ${obsolete}")
+        endif()
+        file(GLOB_RECURSE annotation_sources CONFIGURE_DEPENDS "${annotation_dir}/*.cpp")
+        file(GLOB_RECURSE processors CONFIGURE_DEPENDS "${annotation_dir}/processors/*.cpp")
+        if(processors)
+            list(REMOVE_ITEM annotation_sources ${processors})
+        endif()
         file(GLOB_RECURSE annotation_inputs CONFIGURE_DEPENDS
             "${annotation_dir}/*.hpp"
             "${annotation_dir}/*.h" "${annotation_dir}/*.hh"
             "${annotation_dir}/*.hxx" "${annotation_dir}/*.inc")
         list(APPEND annotation_inputs ${annotation_sources})
-        # Discovery is path-based. The SDK classifies types in the host build.
         # Keep a stable, possibly empty entry while host sources exist.
         if(ARG_ALLOW_ANNOTATIONS AND annotation_sources)
             set(named_bundle TRUE)
             list(APPEND options --named-bundle)
         endif()
-        file(GLOB_RECURSE processors CONFIGURE_DEPENDS "${annotation_dir}/processors/*.cpp")
         if(processors)
             list(APPEND annotation_inputs ${processors})
             list(APPEND options --processor-bundles)

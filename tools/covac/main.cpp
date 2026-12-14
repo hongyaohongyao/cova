@@ -40,28 +40,27 @@ vector<fs::path> sources(const fs::path& root, const fs::path& out, const fs::pa
 
 // CMake supplies the exact files it tracks. The standalone CLI discovers
 // the same layout when no build-system manifest is present.
-vector<fs::path> host_files(const fs::path& root, const fs::path& list, Options& opt) {
+void host_files(const fs::path& root, const fs::path& list, Options& opt) {
     opt.processor_root = root / "processors";
     if (list.empty()) {
-        if (fs::is_directory(opt.processor_root))
-            opt.processors = sources(opt.processor_root, opt.out, opt.root, ".cpp");
-        return sources(root, opt.out, opt.root);
+        opt.processors = sources(root, opt.out, opt.root, ".cpp");
+        const auto old = sources(root, opt.out, opt.root);
+        if (!old.empty()) error(old.front().string(), "processor sources must be native .cpp files");
+        return;
     }
-    vector<fs::path> files;
     std::istringstream input(read_file(list));
     for (string line; std::getline(input, line);) {
         if (line.ends_with('\r')) line.pop_back();
         if (line.empty()) continue;
-        fs::path path = fs::weakly_canonical(root / line);
-        const bool legacy = path.extension() == ".cpp";
-        auto rel = path.lexically_relative(legacy ? opt.processor_root : root);
-        if (rel.empty() || *rel.begin() == ".." || (!legacy && path.extension() != ".cova"))
+        const auto path = fs::weakly_canonical(root / line);
+        const auto rel = path.lexically_relative(root);
+        if (rel.empty() || *rel.begin() == ".." || path.extension() != ".cpp")
             error(list.string(), "invalid annotation input: " + line);
-        (legacy ? opt.processors : files).push_back(std::move(path));
+        opt.processors.push_back(path);
     }
-    std::sort(files.begin(), files.end());
     std::sort(opt.processors.begin(), opt.processors.end());
-    return files;
+    if (std::adjacent_find(opt.processors.begin(),opt.processors.end()) != opt.processors.end())
+        error(list.string(), "duplicate processor input");
 }
 
 string source_text(const fs::path& path) {
@@ -76,10 +75,10 @@ void usage() {
     std::cout << R"(Cova 2.0.0-dev - C++ source generator
 Usage: covac transpile <project, src, or src/cova> -o <output-directory> [options]
   Project layout: src/cpp (native), src/cova (business), src/annotation (host).
-  src/annotation/**/*.cova: processors and C++ helpers.
-  Legacy src/annotation/processors/**/*.cpp: one void process(cova::Context&) per file.
+  src/annotation/**/*.cpp: register native classes with COVA_PROCESSOR(Type).
+  src/annotation/processors/**/*.cpp: one free void process(cova::Context&) per file.
   --fixed-cpp-outputs    Reserve one source per unit for static build graphs
-  --processor-bundles    Also emit compilation entries for legacy .cpp processors
+  --processor-bundles    Also emit compilation entries for nested .cpp processors
   --named-bundle         Emit a CMake compilation entry for named processor outputs
   --annotation-root DIR  Override the directory of host-only annotation definitions
   --annotation-list FILE  Use newline-separated host source paths from the build system
@@ -125,7 +124,7 @@ int start(int argc, char** argv) {
     opt.host = "cl";
 #endif
     auto base = fs::absolute(argv[0]).parent_path();
-    for (auto sdk : {base / "../sdk", base / "../share/cova/sdk", fs::current_path() / "sdk"})
+    for (auto sdk : {base / "../tools/covac/processor", base / "../share/cova/tools/covac/processor", fs::current_path() / "tools/covac/processor"})
         if (fs::exists(sdk / "annotation.hpp")) {
             opt.sdk = fs::weakly_canonical(sdk);
             break;
@@ -173,16 +172,12 @@ int start(int argc, char** argv) {
         error(annotation_list.string(), "--annotation-list requires an annotation directory");
     auto paths = sources(opt.root, opt.out, annotations);
     if (paths.empty()) error(opt.root.string(), "no .cova files found");
-    Project p, host;
+    Project p;
     if (!annotations.empty()) {
         opt.annotation_includes.insert(opt.annotation_includes.begin(), annotations);
-        for (const auto& path : host_files(annotations, annotation_list, opt)) {
-            host.units.emplace_back();
-            const auto text = source_text(path);
-            parse_source(host, host.units.size()-1, text, path.generic_string(), Input::host);
-        }
+        host_files(annotations, annotation_list, opt);
     }
-    p.deferred = opt.allow_annotations || !host.decls.empty() || !opt.processors.empty();
+    p.deferred = opt.allow_annotations || !opt.processors.empty();
     for (const auto& path : paths) {
         const auto rel = path.lexically_relative(opt.root).replace_extension("").generic_string();
         if (rel.starts_with("detail/") || rel.ends_with(".fwd") ||
@@ -192,7 +187,7 @@ int start(int argc, char** argv) {
         const auto text = source_text(path);
         parse_source(p, p.units.size()-1, text, path.generic_string(), Input::business);
     }
-    compile_project({p,host,opt});
+    compile_project({p,opt});
     return 0;
 }
 } // namespace covac

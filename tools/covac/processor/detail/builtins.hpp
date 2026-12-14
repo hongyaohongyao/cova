@@ -92,11 +92,10 @@ inline bool syntaxAnnotation(const std::string &name) {
     static const std::set<std::string> names = {"include", "Pack", "private_scope"};
     return names.count(name) || DirectiveProcessor::positions().count(name);
 }
-inline void invokeBuiltins(Context &ctx) {
-    invokeProcessor<IncludeProcessor>(ctx);
-    invokeProcessor<PrivateScopeProcessor>(ctx);
-    invokeProcessor<PackProcessor>(ctx);
-    invokeProcessor<DirectiveProcessor>(ctx);
-}
+
+COVA_PROCESSOR(cova::detail::IncludeProcessor)
+COVA_PROCESSOR(cova::detail::PrivateScopeProcessor)
+COVA_PROCESSOR(cova::detail::PackProcessor)
+COVA_PROCESSOR(cova::detail::DirectiveProcessor)
 } // namespace detail
 } // namespace cova

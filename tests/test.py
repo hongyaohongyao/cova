@@ -47,7 +47,7 @@ class Integration(DerivedCases, unittest.TestCase):
 
     def generate(self, *extra, src=None, error=None):
         return self.command([COVAC, "transpile", src or self.project, "-o", self.out,
-                             "--sdk", ROOT / "sdk", "--host-cxx", CXX, *extra], error)
+                             "--sdk", ROOT / "tools/covac/processor", "--host-cxx", CXX, *extra], error)
 
     def build_run(self, native=None, *, standard=20):
         native = native or self.cpp
@@ -95,7 +95,7 @@ class Integration(DerivedCases, unittest.TestCase):
             using AttackFn = int (*)(int);
         }
         """)
-        self.put("AliasInspector.cova", """#include(\"annotation.hpp\")
+        self.put("AliasInspector.cpp", """#include <annotation.hpp>
             struct InspectAliases : cova::Processor {
                 void process(cova::Context& ctx) override {
                     const auto* original = ctx.findClass("game::Player");
@@ -139,7 +139,9 @@ class Integration(DerivedCases, unittest.TestCase):
                     ctx.addDeclaration(alias->qualified, "int aliasCount() { return " + std::to_string(count) + "; }");
                 }
             };
-        """, self.annotation)
+
+
+        COVA_PROCESSOR(InspectAliases)""", self.annotation)
         self.put("main.cpp", """#include <game/Aliases.hpp>
             int main() {
                 game::Character c;
@@ -174,7 +176,7 @@ public:
 };
 }
 """)
-        self.put("Inspect.cova", """#include(\"annotation.hpp\")
+        self.put("Inspect.cpp", """#include <annotation.hpp>
 struct Verify : cova::Processor {
  void process(cova::Context& ctx) override {
   for (const auto& cls : ctx.classes("Inspect")) {
@@ -189,7 +191,9 @@ struct Verify : cova::Processor {
   }
  }
 };
-""", self.annotation)
+
+
+        COVA_PROCESSOR(Verify)""", self.annotation)
         self.generate("--allow-annotations", "--host-std", "11")
 
     def test_mixed_game(self):
@@ -207,7 +211,7 @@ struct Verify : cova::Processor {
 
     def test_project_source_and_language_roots(self):
         self.put("Private.hpp", '#pragma once\ninline int hostValue() { return 9; }', self.annotation)
-        self.put("generators/EntryPoint.cova", """#include(\"Private.hpp\")
+        self.put("generators/EntryPoint.cpp", """#include <Private.hpp>
             struct EmitEntry : cova::Processor {
                 void process(cova::Context& ctx) override {
                     for (const auto& cls : ctx.classes("EntryPoint")) {
@@ -216,7 +220,9 @@ struct Verify : cova::Processor {
                             "int entry() { return " + std::to_string(hostValue()) + "; }");
                     }
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(EmitEntry)""", self.annotation)
         self.put("api/Entry.cova", "#EntryPoint struct Data {};")
         self.put("main.cpp", "#include <api/Entry.hpp>\nint main() { return entry() != 9; }")
         for directory in (self.project, self.src, self.cpp):
@@ -234,13 +240,15 @@ struct Verify : cova::Processor {
 
     def test_annotation_root_override(self):
         custom = self.project / "custom annotations"
-        self.put("Bad.cova", "#error default annotation root should not be scanned", self.annotation)
-        self.put("Value.cova", """struct ReadValue : cova::Processor {
+        self.put("Bad.cpp", "#error default annotation root should not be scanned", self.annotation)
+        self.put("Value.cpp", """struct ReadValue : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& f : ctx.fields("Value"))
                     ctx.addMember(f.owner, "int read() const { return " + f.name + "; }");
             }
-        };""", custom)
+        };
+
+        COVA_PROCESSOR(ReadValue)""", custom)
         self.put("Config.cova", "struct Config { #Value int x = 42; };")
         self.put("main.cpp", "#include <Config.hpp>\nint main() { return Config{}.read() != 42; }")
         self.generate("--allow-annotations", "--annotation-root", custom)
@@ -248,7 +256,7 @@ struct Verify : cova::Processor {
         self.build_run()
 
     def test_annotation_root_keeps_helpers_private(self):
-        self.put("Tools.cova", "struct Helper { Helper() = delete; };", self.annotation)
+        self.put("Tools.cpp", "struct Helper { Helper() = delete; };", self.annotation)
         self.put("App.cova", "struct App {};")
         output = self.generate("--allow-annotations")
         self.assertNotIn("processor(s)", output)
@@ -256,19 +264,21 @@ struct Verify : cova::Processor {
 
     def test_sdk_can_rename_processor_base_without_rebuilding_covac(self):
         sdk = self.tmp / "alternate sdk"
-        shutil.copytree(ROOT / "sdk", sdk)
+        shutil.copytree(ROOT / "tools/covac/processor", sdk)
         for path in sdk.rglob("*.hpp"):
             header = path.read_text(encoding="utf-8")
             header = re.sub(r"\bProcessor\b", "TaskBase", header)
             path.write_text(header, encoding="utf-8")
-        self.put("Rules.cova", """struct Job : cova::TaskBase {
+        self.put("Rules.cpp", """struct Job : cova::TaskBase {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Tag")) {
                     auto n = cls.annotation("Tag").get<int>(0);
                     ctx.addMember(cls.qualified, "int number = " + std::to_string(n) + ";");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Job)""", self.annotation)
         self.put("Data.cova", "#Tag(42) struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.number != 42; }")
         self.generate("--allow-annotations", "--sdk", sdk)
@@ -285,8 +295,8 @@ struct Verify : cova::Processor {
             constexpr int standard = language >= 202002L ? 20 : language >= 201703L ? 17 :
                                      language >= 201402L ? 14 : 11;""",
                  self.annotation)
-        self.put("Rules.cova", """#include(\"Standard.hpp\")
-            namespace rules::tags {
+        self.put("Rules.cpp", """#include <Standard.hpp>
+            namespace rules { namespace tags {
                 constexpr int initial = 4;
                 struct Check : cova::Processor {
                     void process(cova::Context& ctx) override {
@@ -304,7 +314,9 @@ struct Verify : cova::Processor {
                         }
                     }
                 };
-            }""", self.annotation)
+            }}
+
+        COVA_PROCESSOR(rules::tags::Check)""", self.annotation)
         self.put("Data.cova", """#rules::tags::Tag("a") #rules::tags::Tag("b", value = 7)
             #rules::tags::Double(8 * 2) struct Data {};""")
         self.put("main.cpp", """#include <Data.hpp>
@@ -337,7 +349,7 @@ struct Verify : cova::Processor {
             void ignored() {}
         };
         #game::Tag int score() { return 0; }""")
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 int total = 0;
                 for (const auto& cls : ctx.classes("Marker")) {
@@ -361,7 +373,9 @@ struct Verify : cova::Processor {
                     total += fn.annotation("game::Tag").get<int>("missing", 2);
                 ctx.addMember("Data", "int total = " + std::to_string(total) + ";");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("main.cpp", """#include <Data.hpp>
             int main() {
                 Data data;
@@ -373,18 +387,17 @@ struct Verify : cova::Processor {
         self.build_run()
         self.generate("--allow-annotations", "--host-std", "11")
         if not MS_DRIVER:
-            # Reject post-C++11 extensions in both generated host programs.
+            # Reject post-C++11 extensions in the generated host program.
             self.command([CXX, "-std=c++11", "-pedantic-errors", "-fsyntax-only",
-                          "-I" + str(ROOT / "sdk"), "-I" + str(self.annotation),
-                          self.out / "host/registry/runner.cpp",
+                          "-I" + str(ROOT / "tools/covac/processor"), "-I" + str(self.annotation),
                           self.out / "host/processors/runner.cpp"])
         self.build_run(standard=11)
 
     def test_dictionary_arguments_preserve_cpp_expressions(self):
         self.put("Data.cova", """#Tag(text = "a,b", pair = std::pair<int, int>{2, 3},
             n = std::max(1, 4)) struct Data {};""")
-        self.put("Check.cova", """#include(\"algorithm\")
-            #include(\"utility\")
+        self.put("Check.cpp", """#include <algorithm>
+            #include <utility>
             struct Check : cova::Processor {
                 void process(cova::Context& ctx) override {
                     const cova::Annotation& tag = ctx.classes().front().annotation("Tag");
@@ -392,26 +405,32 @@ struct Verify : cova::Processor {
                     if (tag.get<std::string>("text") != "a,b" || pair.first != 2 ||
                         pair.second != 3 || tag.get<int>("n") != 4) ctx.error("argument changed");
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         for standard in ("11", "14", "17", "20"):
             with self.subTest(host_standard=standard):
                 self.generate("--allow-annotations", "--host-std", standard)
 
     def test_dictionary_rejects_duplicate_named_arguments(self):
         self.put("Data.cova", "#Tag(n = 1, n = 2) struct Data {};")
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context&) override {}
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.generate("--allow-annotations", error="duplicate")
         self.assertFalse(self.outputs())
 
     def test_dictionary_fallback_does_not_mask_wrong_type(self):
         self.put("Data.cova", '#Tag(weight = "heavy") struct Data {};')
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 ctx.classes().front().annotation("Tag").get<int>("weight", 0);
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.generate("--allow-annotations", error="weight")
         self.assertFalse(self.outputs())
 
@@ -421,21 +440,22 @@ struct Verify : cova::Processor {
             namespace bridge {
                 struct Pass : cova::Processor {};
             }""", self.annotation)
-        self.put("Rules.cova", """#include(\"Bases.hpp\")
+        self.put("Rules.cpp", """#include <Bases.hpp>
             struct Helper {};
             class Export final : public Helper, public bridge::Pass {
                 void process(cova::Context& ctx) override {
                     for (const auto& cls : ctx.classes("Visible"))
                         ctx.addMember(cls.qualified, "int value = 23;");
                 }
-            };""", self.annotation)
+            };
+        COVA_PROCESSOR(Export)""", self.annotation)
         self.put("Data.cova", "#Visible struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.value != 23; }")
         self.assertIn("Executed 1 processor(s)", self.generate("--allow-annotations"))
         self.build_run()
 
     def test_repeated_marks_and_positional_defaults(self):
-        self.put("Collect.cova", """struct Collect : cova::Processor {
+        self.put("Collect.cpp", """struct Collect : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Mark")) {
                     int digits = 0;
@@ -444,14 +464,16 @@ struct Verify : cova::Processor {
                     ctx.addMember(cls.qualified, "int digits = " + std::to_string(digits) + ";");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Collect)""", self.annotation)
         self.put("Data.cova", "#Mark #Mark(3) struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.digits != 13; }")
         self.generate("--allow-annotations")
         self.build_run()
 
     def test_annotation_name_is_independent_of_host_class(self):
-        self.put("Score.cova", """namespace tags {
+        self.put("Score.cpp", """namespace tags {
             class Score final {
                 Score() = delete;
             };
@@ -463,7 +485,9 @@ struct Verify : cova::Processor {
                     ctx.addMember(cls.qualified, "public: int score = " + std::to_string(value) + ";");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(ReadScore)""", self.annotation)
         self.put("Player.cova", "#tags::Score(value = 16) class Player {};")
         self.put("main.cpp", "#include <Player.hpp>\nint main() { return Player{}.score != 16; }")
         self.generate("--allow-annotations")
@@ -473,7 +497,7 @@ struct Verify : cova::Processor {
         self.put("Data.cova", """struct Data {
             #A("left", enabled = false, 3) #B #A("right") int x = 7;
         };""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto& marks = ctx.classes().front().fields.front().annotations();
                 if (marks.size() != 3 || marks[0].name != "A" || marks[1].name != "B" ||
@@ -482,13 +506,15 @@ struct Verify : cova::Processor {
                     || marks[0].get<int>(1) != 3 || marks[0].get<int>("1", 8) != 8 ||
                     marks[2].get<std::string>(0) != "right") ctx.error("mixed arguments changed");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.x != 7; }")
         self.generate("--allow-annotations")
         self.build_run()
 
     def test_processor_uses_named_and_positional_arguments(self):
-        self.put("Scale.cova", """struct ScaleValues : cova::Processor {
+        self.put("Scale.cpp", """struct ScaleValues : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& f : ctx.fields("Scale")) {
                     const auto& scale = f.annotation("Scale");
@@ -499,7 +525,9 @@ struct Verify : cova::Processor {
                     ctx.addMember(f.owner, "int scale = " + factor + ";");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(ScaleValues)""", self.annotation)
         self.put("Data.cova", 'struct Data { #Scale("scaled", factor = 5) int x = 7; };')
         self.put("main.cpp", """#include <Data.hpp>
             int main() { Data d; return d.scaled() != 35 || d.scale != 5; }""")
@@ -507,7 +535,7 @@ struct Verify : cova::Processor {
         self.build_run()
 
     def test_multiple_annotations_and_host_helper(self):
-        self.put("Rules.cova", """int multiply(int value, int factor) { return value * factor; }
+        self.put("Rules.cpp", """int multiply(int value, int factor) { return value * factor; }
             struct Calculate : cova::Processor {
                 void process(cova::Context& ctx) override {
                     for (const auto& cls : ctx.classes("Input")) {
@@ -516,7 +544,9 @@ struct Verify : cova::Processor {
                         ctx.addUnit("Total", "int total() { return " + std::to_string(value) + "; }");
                     }
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(Calculate)""", self.annotation)
         self.put("Data.cova", "#Input(6) #Factor(n = 7) struct Data {};")
         self.put("main.cpp", "#include <Total.hpp>\nint main() { return total() != 42; }")
         self.generate("--allow-annotations")
@@ -530,7 +560,7 @@ struct Verify : cova::Processor {
         self.assertFalse(self.outputs())
 
     def test_same_round_builtin_and_custom_cst(self):
-        self.put("Inspect.cova", r"""struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", r"""struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 auto tag = ctx.annotations("Inspect").at(0);
                 auto type = tag.subject();
@@ -556,7 +586,9 @@ struct Verify : cova::Processor {
                 ctx.addInclude(tag, "vector");
                 ctx.addMember("Data", "int answer() const { return 17; }");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("A.cova", "struct Other {};")
         self.put("B.cova", """// 中文
             #include("cstdint")
@@ -571,9 +603,9 @@ struct Verify : cova::Processor {
         self.assertIn("#include <vector>", (self.out / "include/B.hpp").read_text())
         self.build_run()
 
-    def test_cova_processors_in_one_file_share_annotation_data(self):
+    def test_native_processors_in_one_file_share_annotation_data(self):
         self.put("Helpers.hpp", "#pragma once\nstatic int scale(int x) { return 2 * x; }", self.annotation)
-        self.put("Rules.cova", """#include(\"Helpers.hpp\")
+        self.put("Rules.cpp", """#include <Helpers.hpp>
             struct AddScore : cova::Processor {
                 void process(cova::Context& context) override {
                     for (const auto& cls : context.classes("Score")) {
@@ -591,7 +623,10 @@ struct Verify : cova::Processor {
                     }
                     ctx.addUnit("game/Sum", "int sum() { return " + std::to_string(total) + "; }");
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(AddScore)
+        COVA_PROCESSOR(SumScores)""", self.annotation)
         self.put("Data.cova", "#Score(5) class A {}; #Score(2) struct B {};")
         self.put("main.cpp", """#include <Data.hpp>
             #include <game/Sum.hpp>
@@ -600,8 +635,8 @@ struct Verify : cova::Processor {
         self.assertFalse(any("Rules" in path for path in self.outputs()))
         self.build_run()
 
-    def test_cova_processors_namespaces_and_literals(self):
-        self.put("nested/Rules.cova", '''namespace tags {
+    def test_native_processors_namespaces_and_literals(self):
+        self.put("nested/Rules.cpp", '''namespace tags {
             struct Emit : cova::Processor {
                 void process(cova::Context& out) override {
                     // struct Emit : cova::Processor { }
@@ -619,21 +654,26 @@ struct Verify : cova::Processor {
                     if (*text == '}') out.addMember("Data", "int second() { return 7; }");
                 }
             };
-        }''', self.annotation)
+        }
+
+        COVA_PROCESSOR(tags::Emit)
+        COVA_PROCESSOR(other::Emit)''', self.annotation)
         self.put("Data.cova", "#tags::Visible struct Data {};")
         self.put("main.cpp", """#include <Data.hpp>
             int main() { Data d; return d.first() != 4 || d.second() != 7; }""")
         self.generate("--allow-annotations")
         self.build_run()
 
-    def test_cova_duplicate_processor_across_files(self):
+    def test_native_duplicate_processor_across_files(self):
         self.put("App.cova", "struct App {};")
-        for name in ("First.cova", "nested/Second.cova"):
+        for name in ("First.cpp", "nested/Second.cpp"):
             self.put(name, """namespace db {
                 struct Build : cova::Processor {
                     void process(cova::Context& ctx) override {}
                 };
-            }""", self.annotation)
+            }
+
+            COVA_PROCESSOR(db::Build)""", self.annotation)
         self.generate("--allow-annotations", error="duplicate host type")
         self.assertFalse(self.outputs())
 
@@ -649,23 +689,27 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
-    def test_cova_processor_requires_opt_in_without_marks(self):
+    def test_native_processor_requires_opt_in_without_marks(self):
         self.put("App.cova", "struct App {};")
-        self.put("Audit.cova", """struct Audit : cova::Processor {
+        self.put("Audit.cpp", """struct Audit : cova::Processor {
             void process(cova::Context& ctx) override { ctx.error("unexpected execution"); }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Audit)""", self.annotation)
         self.generate(error="--allow-annotations")
         self.assertFalse(self.outputs())
 
-    def test_cova_processor_and_cpp_processor_can_coexist(self):
+    def test_native_processors_in_root_and_subdirectory(self):
         self.put("Member.hpp", '#pragma once\nstatic const char* member() { return "int a = 3;"; }', self.annotation)
-        self.put("Code.cova", """#include(\"Member.hpp\")
-        struct FromCova : cova::Processor {
+        self.put("Code.cpp", """#include <Member.hpp>
+        struct NativeMember : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Tag"))
                     ctx.addMember(cls.qualified, member());
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(NativeMember)""", self.annotation)
         self.put("processors/Extra.cpp", """void process(cova::Context& ctx) {
             for (const auto& cls : ctx.classes("Tag"))
                 ctx.addMember(cls.qualified, "int b = 7;");
@@ -716,14 +760,16 @@ struct Verify : cova::Processor {
         self.assertIn("include/game/Agent.hpp", self.outputs())
 
     def test_cpp_and_type_processors_share_the_original_snapshot(self):
-        self.put("Defs.cova", """struct AppendField : cova::Processor {
+        self.put("Defs.cpp", """struct AppendField : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Mark")) {
                     if (cls.fields.size() != 1) ctx.error("observed a pending edit");
                     if (cls.fields[0].has("Append")) ctx.addMember(cls.qualified, "int extra = 2;");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(AppendField)""", self.annotation)
         self.put("Data.cova", """namespace db {
             #Mark(5) struct Data { #Append #Mark(4) int id = 1; };
         }""")
@@ -756,7 +802,7 @@ struct Verify : cova::Processor {
         self.assertIn("include/Inventory.hpp", self.outputs())
 
     def test_flat_member_views_across_files_and_repeated_markers(self):
-        self.put("Inspect.cova", """#include(\"type_traits\")
+        self.put("Inspect.cpp", """#include <type_traits>
             struct Inspect : cova::Processor {
                 void process(cova::Context& ctx) override {
                     int fields = 0; int methods = 0;
@@ -782,7 +828,9 @@ struct Verify : cova::Processor {
                         ctx.addMember(m.owner, "public: int methodTag = " + std::to_string(n) + ";");
                     }
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("ui/Data.cova", """namespace ui {
             class Data { #Tag(1) #Tag(2) int id; int ignored; #Tag(3) void run() {} };
         }""")
@@ -951,14 +999,16 @@ struct Verify : cova::Processor {
         self.put("Types.hpp", """#pragma once
             namespace engine { struct Base {}; struct Other {}; }
             #define META(Name, Base) public: using Bound = Name; using Parent = Base; protected:""")
-        self.put("Metadata.cova", """struct Emit : cova::Processor {
+        self.put("Metadata.cpp", """struct Emit : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Bind")) {
                     if (cls.bases.size() != 1) ctx.error("expected one base");
                     ctx.insertCpp(cls.bodyStart(), "META(" + cls.name + ", " + cls.bases.front().spelling + ")");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Emit)""", self.annotation)
         self.put("Nodes.cova", """#include(\"Types.hpp\")
             namespace game {
                 #Bind class Node : public engine::Base {
@@ -992,14 +1042,16 @@ struct Verify : cova::Processor {
     def test_insert_cpp_preserves_processor_and_call_order(self):
         self.put("Data.cova", "namespace game { struct Node {}; }")
         for name in ("Second", "First"):
-            self.put(name + ".cova", """struct NAME : cova::Processor {
+            self.put(name + ".cpp", """struct NAME : cova::Processor {
                 void process(cova::Context& ctx) override {
                     for (const auto& cls : ctx.classes()) {
                         ctx.insertCpp(cls.bodyStart(), "int NAME_A;");
                         ctx.insertCpp(cls.bodyStart(), "int NAME_B;");
                     }
                 }
-            };""".replace("NAME", name), self.annotation)
+            };
+
+        COVA_PROCESSOR(NAME)""".replace("NAME", name), self.annotation)
         self.put("main.cpp", """#include <Data.hpp>
             int main() {
                 game::Node n{1, 2, 3, 4};
@@ -1030,7 +1082,7 @@ struct Verify : cova::Processor {
         self.build_run()
 
     def test_insert_cpp_same_line_overloads_and_free_function_bodies(self):
-        self.put("Hook.cova", """struct Edit : cova::Processor {
+        self.put("Hook.cpp", """struct Edit : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& m : ctx.methods("Hook")) {
                     ctx.insertCpp(m.before(), "using Before = int;");
@@ -1043,7 +1095,9 @@ struct Verify : cova::Processor {
                     ctx.insertCpp(fn.bodyEnd(), "n *= 3;");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Edit)""", self.annotation)
         self.put("Ops.cova", """struct Ops {
             void step(int& n) { ++n; } #Hook void step(int& n, int by) { n *= by; }
         };
@@ -1075,7 +1129,7 @@ struct Verify : cova::Processor {
             constexpr int operator()() const { return n; }
         };
         int f(int x) { return x + 4; }""")
-        self.put("Edit.cova", """struct Edit : cova::Processor {
+        self.put("Edit.cpp", """struct Edit : cova::Processor {
             void process(cova::Context& ctx) override {
                 ctx.addUnit("Extra", "struct Other {};");
                 ctx.addDeclaration("Box", "int value() { return 1; }");
@@ -1096,7 +1150,9 @@ struct Verify : cova::Processor {
                     }
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Edit)""", self.annotation)
         self.put("main.cpp", """#include <Sample.hpp>
             int main() {
                 Box b(2);
@@ -1122,7 +1178,7 @@ struct Verify : cova::Processor {
                 struct Hidden {};
                 struct More {};
             }""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes()) {
                     if (cls.name == "Entity") {
@@ -1142,7 +1198,9 @@ struct Verify : cova::Processor {
                     ctx.addMember(cls.qualified, "public: int count = " + std::to_string(cls.bases.size()) + ";");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("Data.cova", """#include(\"Bases.hpp\")
             class Entity final : public virtual lib::Root, protected lib::Pair<int,lib::Pair<long,float>>,
                                  virtual private lib::Hidden, lib::More {};
@@ -1181,7 +1239,7 @@ struct Verify : cova::Processor {
 
     def test_declarations_follow_owner_unit_and_namespace_with_original_field_counts(self):
         self.put("Host.hpp", '#pragma once\ninline const char* extraField() { return "public: int extra = 1;"; }')
-        self.put("Rules.cova", """#include(\"Host.hpp\")
+        self.put("Rules.cpp", """#include <Host.hpp>
             struct Describe : cova::Processor {
                 void process(cova::Context& ctx) override {
                     for (const auto& f : ctx.fields("Extra")) ctx.addMember(f.owner, extraField());
@@ -1190,7 +1248,9 @@ struct Verify : cova::Processor {
                                            std::to_string(c.fields.size()) + "; }");
                     }
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(Describe)""", self.annotation)
         self.put("Data.cova", "namespace db { #Count class Data { #Extra int id; }; }")
         self.put("view/Data.cova", "namespace ui { #Count struct Data { int x; int y; }; }")
         self.put("other.cpp", "#include <view/Data.hpp>\nint uiCount() { return ui::count(); }")
@@ -1298,15 +1358,17 @@ struct Verify : cova::Processor {
     def test_large_source_and_aligned_types_in_processor(self):
         self.put("Records.cova", "// " + "x" * 90000 + "\n" + "".join(
             f"#Record struct alignas(8) Data{i} {{ int n; }};\n" for i in range(80)))
-        self.put("Check.cova", """
-            #include(\"annotation.hpp\")
+        self.put("Check.cpp", """
+            #include <annotation.hpp>
             struct Check : cova::Processor {
                 void process(cova::Context& ctx) override {
                     if (!ctx.findClass("Data79") || !ctx.findClass("Data0"))
                         ctx.error("missing aligned declarations");
                 }
             };
-        """, self.annotation)
+
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.generate("--allow-annotations")
 
     def test_literals_and_comments(self):
@@ -1331,12 +1393,14 @@ struct Verify : cova::Processor {
         self.build_run()
 
     def test_processor_reports_invalid_marked_field(self):
-        self.put("Reject.cova", """struct Validate : cova::Processor {
+        self.put("Reject.cpp", """struct Validate : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& f : ctx.fields("Reject"))
                     ctx.error("rejected field " + f.owner + "::" + f.name);
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Validate)""", self.annotation)
         self.put("Bad.cova", "struct A { #Reject int field; };")
         self.generate("--allow-annotations", error="rejected field a::field")
         self.assertFalse(self.outputs())
@@ -1344,26 +1408,30 @@ struct Verify : cova::Processor {
     def test_business_sources_are_never_host_candidates(self):
         # A business class with a matching name must not collide with host registration.
         self.put("Fake.cova", """struct Inspect { #Inspect int field = 2; };""")
-        self.put("Rules.cova", """struct Inspect : cova::Processor {
+        self.put("Rules.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& f : ctx.fields("Inspect"))
                     ctx.addMember(f.owner, "int read() const { return " + f.name + "; }");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", "#include <Fake.hpp>\nint main() { return Inspect{}.read() != 2; }")
         self.assertIn("Executed 1 processor(s)", self.generate("--allow-annotations"))
         self.build_run()
 
-    def test_registry_orders_cross_file_alias_dependencies(self):
-        self.put("A.cova", """struct Calculate : Pass {
+    def test_native_processor_includes_cross_file_aliases(self):
+        self.put("A.cpp", """#include <nested/Z.hpp>
+        struct Calculate : Pass {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Quantity")) {
                     auto n = twice(cls.annotation("Quantity").get<int>(0)) + bonus;
                     ctx.addMember(cls.qualified, "int result = " + std::to_string(n) + ";");
                 }
             }
-        };""", self.annotation)
-        self.put("nested/Z.cova", """
+        };
+        COVA_PROCESSOR(Calculate)""", self.annotation)
+        self.put("nested/Z.hpp", """
             using Pass = cova::Processor;
             using Score = int;
             Score twice(Score n) { return n * 2; }
@@ -1373,17 +1441,41 @@ struct Verify : cova::Processor {
         self.generate("--allow-annotations")
         self.build_run()
 
+    def test_native_processor_registration_and_no_cova_host(self):
+        self.put("Data.cova", "struct Data {};")
+        self.put("Bad.cova", "struct Old {};", self.annotation)
+        self.generate("--allow-annotations", error="native .cpp")
+        (self.annotation / "Bad.cova").unlink()
+        self.put("Only.cpp", """#include <annotation.hpp>
+            struct Ignore : cova::Processor {
+                void process(cova::Context& ctx) override { ctx.error("unregistered type executed"); }
+            };
+            struct First : cova::Processor {
+                void process(cova::Context& ctx) override { ctx.addMember("Data", "int first;"); }
+            };
+            struct Second : cova::Processor {
+                void process(cova::Context& ctx) override { ctx.addMember("Data", "int second;"); }
+            };
+            COVA_PROCESSOR(Second)
+            COVA_PROCESSOR(First)
+        """, self.annotation)
+        self.assertIn("Executed 2 processor(s)", self.generate("--allow-annotations"))
+        self.assertFalse((self.out / "host/registry").exists())
+        header = (self.out / "include/detail/Data.hpp").read_text()
+        self.assertLess(header.index("int second"), header.index("int first"))
+
     def test_explicit_manifest_selects_only_listed_sources(self):
-        self.put("Ignore.cova", "#error this file is outside the manifest", self.annotation)
-        self.put("nested/Check.cova", """struct Check : cova::Processor {
+        self.put("Ignore.cpp", "#error this file is outside the manifest", self.annotation)
+        self.put("nested/Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 for (const auto& cls : ctx.classes("Chosen"))
                     ctx.addMember(cls.qualified, "int selected = 1;");
             }
-        };""", self.annotation)
+        };
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("Data.cova", "#Chosen struct Data {};")
         sources = self.tmp / "host source list"
-        sources.write_text("nested/Check.cova\n", encoding="utf-8")
+        sources.write_text("nested/Check.cpp\n", encoding="utf-8")
         self.generate("--allow-annotations", "--annotation-list", sources)
         self.assertIn("int selected", (self.out / "include/detail/Data.hpp").read_text(encoding="utf-8"))
         sources.write_text("../cova/Data.cova\n", encoding="utf-8")
@@ -1499,6 +1591,31 @@ struct Verify : cova::Processor {
         self.generate()
         self.build_run()
 
+    def test_host_qualified_alias_same_leaf(self):
+        self.put("Rules.cpp", """namespace blue { using Value = int; }
+            namespace red { using Value = ::blue::Value; }
+            namespace other { using Value = char; }
+
+            struct Inspect : cova::Processor {
+                void process(cova::Context& ctx) override {
+                    if (sizeof(red::Value) != sizeof(int)) ctx.error("wrong alias");
+                }
+            };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
+        self.put("Data.cova", "struct Data {};")
+        self.generate("--allow-annotations")
+
+    def test_inline_helper_qualified_same_leaf(self):
+        self.put("Blue.cova", "namespace blue { int pick() { return 7; } }")
+        self.put("Use.cova", """namespace red { int pick() { return 3; } }
+            struct Reader { inline int read() { return ::blue::pick(); } };""")
+        self.put("main.cpp", """#include <Use.hpp>
+            int main() { return Reader{}.read() != 7; }""")
+        self.generate()
+        self.assertNotIn("struct Reader {", (self.out / "include/Use.hpp").read_text())
+        self.build_run()
+
     def test_namespace_function_dependencies(self):
         self.put("Blue.cova", "namespace blue { int pick() {return 2;} }")
         self.put("Red.cova", "namespace red { int pick() {return 3;} }")
@@ -1563,14 +1680,16 @@ struct Verify : cova::Processor {
                 using Target = Original;
                 struct Player { Target value; int read() const { return value.hp; } };
             }""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* player = ctx.findClass("::world::game::Player");
                 const auto* enemy = ctx.findClass("engine::Enemy");
                 if (!enemy || !player || player->fields.at(0).type.declaration != enemy)
                     ctx.error("incorrect global alias target");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Player.hpp>
             int main() { return world::game::Player{}.read() != 9; }""")
         self.generate("--allow-annotations")
@@ -1599,12 +1718,14 @@ struct Verify : cova::Processor {
         self.put("Counter.cova", """#Generate struct Counter {
             auto first() const { return 1; }
         };""")
-        self.put("Expand.cova", """struct Expand : cova::Processor {
+        self.put("Expand.cpp", """struct Expand : cova::Processor {
             void process(cova::Context& ctx) override {
                 ctx.addMember("Counter", "using Result = int;");
                 ctx.addMember("Counter", "Result read(int n = 3) const { return n + first(); }");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Expand)""", self.annotation)
         self.put("main.cpp", """#include <Counter.hpp>
             int main() { return Counter{}.read() != 4; }""")
         self.generate("--allow-annotations")
@@ -1721,12 +1842,14 @@ struct Verify : cova::Processor {
             struct Node { public: int run() const { return id; } };
             static_assert(sizeof(Node) >= sizeof(int), "layout");
         """)
-        self.put("Bind.cova", """struct Bind : cova::Processor {
+        self.put("Bind.cpp", """struct Bind : cova::Processor {
             void process(cova::Context& ctx) override {
                 for(const auto& c:ctx.classes("NativeNode"))
                     ctx.insertCpp(c.bodyStart(), "GDCLASS(Node, Base)");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Bind)""", self.annotation)
         self.put("main.cpp", "#include <Node.hpp>\nint main(){return Node{}.run()!=42;}")
         self.generate("--allow-annotations")
         self.build_run()
@@ -1925,13 +2048,15 @@ struct Verify : cova::Processor {
         self.build_run()
 
     def test_optional_empty_annotation_arguments(self):
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 auto tags = ctx.annotations("Tag");
                 if (tags.size() != 2 || !tags[0].arguments().empty() || !tags[1].arguments().empty())
                     ctx.error("expected two no-argument tags");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("Guard.cova", """#private_scope() { constexpr int hidden = 1; }
             #Tag struct A {};
             #Tag() struct B {};

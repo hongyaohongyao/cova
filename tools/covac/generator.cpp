@@ -378,7 +378,7 @@ class OutputPlan {
         auto uses_helper = [&](auto &&self, const Decl &part) -> bool {
             if (part.impl.empty() && (part.kind == Kind::Method || part.kind == Kind::Template)) {
                 for (const auto &use : part.uses)
-                    if (use.call && helpers.contains(use.qualified.leaf()))
+                    if (use.call && helpers.contains(p.lookup_symbol(use.qualified, part, functions)))
                         return true;
             }
             for (const auto &m : part.members)
@@ -391,7 +391,7 @@ class OutputPlan {
             if (record(d.kind) && !helpers.empty() && uses_helper(uses_helper, d))
                 ordered = true;
             if (d.kind == Kind::Function || d.kind == Kind::Template)
-                helpers.insert(d.name);
+                helpers.insert(d.key());
         }
         // extern declarations do not order dynamic initialization in the .cpp.
         // Emit sorted variables after local prototypes, before bodies using file-local names.

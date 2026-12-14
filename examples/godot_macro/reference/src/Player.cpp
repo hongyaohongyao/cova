@@ -4,6 +4,6 @@
 #line 10 "src/cova/Player.cova"
 auto godot::Player::get_health() const -> int { return health; }
 
-#line 1 "src/annotation/GodotClass.cova:3 [processor GodotClassProcessor]"
+#line 1 "src/annotation/GodotClass.cpp"
 auto godot::Player::_bind_methods() -> void {godot::ClassDB::bind_method(godot::D_METHOD("get_health"), &Player::get_health);}
 

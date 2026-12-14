@@ -1,6 +1,6 @@
 # 跨命名空间读取基类字段
 
-[Player.cova](src/cova/game/Player.cova) 中的 `game::Player` 通过 `using engine::Entity` 引入另一个文件里的 [engine::Entity](src/cova/engine/Entity.cova)，并写成 `class Player : public Entity`。在 [处理器](src/annotation/CountBaseProperties.cova) 中，`base.spelling` 和 `base.name` 都是 `"Entity"`，`base.qualified` 是 `"engine::Entity"`，`base.declaration` 指向对应的 `cova::Class`。如果改为 `public ::engine::Entity`，则只有 `base.spelling` 会变成 `"::engine::Entity"`。
+[Player.cova](src/cova/game/Player.cova) 中的 `game::Player` 通过 `using engine::Entity` 引入另一个文件里的 [engine::Entity](src/cova/engine/Entity.cova)，并写成 `class Player : public Entity`。在 [处理器](src/annotation/CountBaseProperties.cpp) 中，`base.spelling` 和 `base.name` 都是 `"Entity"`，`base.qualified` 是 `"engine::Entity"`，`base.declaration` 指向对应的 `cova::Class`。如果改为 `public ::engine::Entity`，则只有 `base.spelling` 会变成 `"::engine::Entity"`。
 
 ```cpp
 for (const auto& base : cls.bases) {

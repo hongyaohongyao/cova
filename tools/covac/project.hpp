@@ -198,21 +198,12 @@ struct Unit {
     Strings implementation_preamble;
     bool ordered = false;
 };
-struct HostRegistry {
-    string source; // Common C++ definitions shared by the host programs.
-    struct Entry {
-        string key, origin;
-        string label() const { return origin + " [processor " + key + "]"; }
-    };
-    vector<Entry> processors;
-};
 inline constexpr const char *named_entry = "processor-units.cxx";
-enum class Input { business, host, generated };
+enum class Input { business, generated };
 namespace cst { class Context; }
 struct Project {
     bool deferred = false;
     vector<std::shared_ptr<cst::Context>> trees;
-    HostRegistry registry;
     vector<Unit> units;
     vector<Decl> decls;
     vector<string> syntax_snapshots;
@@ -220,7 +211,7 @@ struct Project {
     std::map<string, Strings> bundles; // CMake entry -> virtual unit stems
     std::map<string, size_t> named;    // Cova-managed types only
     std::set<string> namespaces;
-    void index_types(size_t first, Input input);
+    void index_types(size_t first);
     Name import_target(const Import &u) const;
     string lookup_symbol(const Name &id, const Decl &scope, const std::map<string, size_t> &symbols) const;
     string lookup_type(const Name &id, const Decl &scope) const { return lookup_symbol(id, scope, named); }
@@ -230,7 +221,7 @@ string read_file(const fs::path &);
 void parse_source(Project &, size_t, const string &, const string &, Input, Name ns = {},
                   const string &owner = "");
 void finish_syntax(Project &, vector<vector<Patch>> &);
-void annotate(Project &, const Project &host, const Options &);
+void annotate(Project &, const Options &);
 void split_definitions(Project &);
 
 } // namespace covac

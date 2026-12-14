@@ -1,5 +1,16 @@
-#include <Getter.hpp>
-#include <Batch.hpp>
+#include <annotation.hpp>
+#include <algorithm>
+#include <map>
+#include <tuple>
+namespace getter_fixture {
+#include "../src/annotation/Getter.cpp"
+}
+namespace batch_fixture {
+#include "../examples/batch/src/annotation/Batch.cpp"
+}
+using getter_fixture::GetterProcessor;
+using batch_fixture::GenerateCount;
+using batch_fixture::GenerateUpdate;
 #include <iterator>
 #include <stdexcept>
 #include <type_traits>

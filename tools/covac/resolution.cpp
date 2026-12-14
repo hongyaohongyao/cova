@@ -137,7 +137,7 @@ void Project::resolve_types() {
         if (!decls[i].bases.empty())
             visit(i);
 }
-void Project::index_types(size_t first, Input input) {
+void Project::index_types(size_t first) {
     for (size_t i = first; i < decls.size(); ++i) {
         const auto &d = decls[i];
         for (auto ns = d.ns; !ns.empty(); ns = ns.parent())
@@ -148,8 +148,7 @@ void Project::index_types(size_t first, Input input) {
         if (!ok && units[d.unit].ordered && decls[iter->second].unit == d.unit)
             continue;
         if (!ok) {
-            const char *message = input == Input::host ? "duplicate host type " : "duplicate type ";
-            error(d.origin(), message + d.key() + " (first defined at " + decls[iter->second].origin() + ")");
+            error(d.origin(), "duplicate type " + d.key() + " (first defined at " + decls[iter->second].origin() + ")");
         }
     }
 }

@@ -19,7 +19,7 @@ auto game::Player::loseHealth(int points) -> void {
         health -= points;
     }
 
-#line 2 "src/annotation/Getter.cova:5 [processor GetterProcessor]"
+#line 2 "src/annotation/Getter.cpp"
 auto game::Player::getHealth() const -> int {
         return this->health;
     }

@@ -1,5 +1,5 @@
-#include("annotation.hpp")
-#include("string")
+#include <annotation.hpp>
+#include <string>
 
 struct ForwardProcessor : cova::Processor {
     void process(cova::Context& ctx) override {
@@ -60,3 +60,5 @@ struct ForwardProcessor : cova::Processor {
         }
     }
 };
+
+COVA_PROCESSOR(ForwardProcessor)

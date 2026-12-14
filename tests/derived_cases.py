@@ -3,7 +3,7 @@
 
 class DerivedCases:
     def test_derived_processors_share_snapshot_and_keep_instance_state(self):
-        self.put("rules/Weights.cova", """namespace game::rules {
+        self.put("rules/Weights.cpp", """namespace game { namespace rules {
             class AddWeight final : public ::cova::Processor {
                 int next;
             public:
@@ -26,7 +26,10 @@ class DerivedCases:
                     ctx.addUnit("game/Total", "int total() { return " + std::to_string(sum) + "; }");
                 }
             };
-        }""", self.annotation)
+        }}
+
+        COVA_PROCESSOR(game::rules::AddWeight)
+        COVA_PROCESSOR(game::rules::SumWeights)""", self.annotation)
         self.put("Data.cova", """namespace data {
             #game::rules::Weight(value = 2) class A {};
             #::game::rules::Weight(value = 5) struct B {};
@@ -40,40 +43,46 @@ class DerivedCases:
 
     def test_derived_duplicate_processor_in_different_files(self):
         self.put("Data.cova", "struct Data {};")
-        for path in ("A.cova", "nested/B.cova"):
+        for path in ("A.cpp", "nested/B.cpp"):
             self.put(path, """namespace game {
                 struct Scan : public cova::Processor {
                     void process(cova::Context&) override {}
                 };
-            }""", self.annotation)
+            }
+
+            COVA_PROCESSOR(game::Scan)""", self.annotation)
         self.generate("--allow-annotations", error="duplicate host type")
         self.assertFalse(self.outputs())
 
     def test_derived_processor_requires_opt_in_without_annotations(self):
         self.put("Data.cova", "struct Data {};")
-        self.put("Rules.cova", """struct Audit : cova::Processor {
+        self.put("Rules.cpp", """struct Audit : cova::Processor {
             void process(cova::Context& ctx) override { ctx.error("unexpected execution"); }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Audit)""", self.annotation)
         self.generate(error="--allow-annotations")
         self.assertFalse(self.outputs())
 
     def test_derived_processor_names_are_namespace_qualified(self):
         for ns in ("ui", "game"):
-            self.put(ns + "/Rules.cova", """namespace NAME {
+            self.put(ns + "/Rules.cpp", """namespace NAME {
                 struct Emit : public cova::Processor {
                     void process(cova::Context& ctx) override {
                         for (const auto& cls : ctx.classes("tags::Visible"))
                             ctx.addMember(cls.qualified, "bool NAME = true;");
                     }
                 };
-            }""".replace("NAME", ns), self.annotation)
+            }
+
+        COVA_PROCESSOR(NAME::Emit)""".replace("NAME", ns), self.annotation)
         self.put("Data.cova", "#tags::Visible struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { Data d; return !d.ui || !d.game; }")
         self.generate("--allow-annotations")
         self.build_run()
 
     def test_aliased_processor_base_and_exact_names(self):
-        self.put("Rules.cova", """namespace rules {
+        self.put("Rules.cpp", """namespace rules {
             using Worker = ::cova::Processor;
             class Assign final : public Worker {
             public:
@@ -85,14 +94,16 @@ class DerivedCases:
                     }
                 }
             };
-        }""", self.annotation)
+        }
+
+        COVA_PROCESSOR(rules::Assign)""", self.annotation)
         self.put("Data.cova", "#Priority(3) #rules::Priority(11) struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.priority != 11; }")
         self.generate("--allow-annotations")
         self.build_run()
 
     def test_abstract_processor_base_and_mixed_arguments(self):
-        self.put("Rules.cova", """struct ScaleProcessor : cova::Processor {
+        self.put("Rules.cpp", """struct ScaleProcessor : cova::Processor {
                 virtual int multiplier() const = 0;
                 void process(cova::Context& ctx) override {
                     for (const auto& cls : ctx.classes("Quantity")) {
@@ -105,14 +116,16 @@ class DerivedCases:
             };
             struct Triple final : ScaleProcessor {
                 int multiplier() const override { return 3; }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(Triple)""", self.annotation)
         self.put("Data.cova", '#Quantity(14, unit = "items") struct Data {};')
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.result != 42; }")
         self.generate("--allow-annotations")
         self.build_run()
 
     def test_host_helper_methods_do_not_register_a_processor(self):
-        self.put("Rules.cova", """struct Helper {
+        self.put("Rules.cpp", """struct Helper {
                 static int number() { return 17; }
                 void process(cova::Context& ctx) { ctx.error("helper process called"); }
                 void apply(const cova::Struct&, cova::Context& ctx) { ctx.error("helper apply called"); }
@@ -121,7 +134,9 @@ class DerivedCases:
                 void process(cova::Context& ctx) override {
                     ctx.addUnit("Number", "int number() { return " + std::to_string(Helper::number()) + "; }");
                 }
-            };""", self.annotation)
+            };
+
+        COVA_PROCESSOR(ExportNumber)""", self.annotation)
         self.put("Data.cova", "struct Data {};")
         self.put("main.cpp", "#include <Number.hpp>\nint main() { return number() != 17; }")
         self.generate("--allow-annotations")
@@ -129,7 +144,7 @@ class DerivedCases:
         self.build_run()
 
     def test_tag_name_does_not_construct_helper_with_same_name(self):
-        self.put("Rules.cova", """struct Helper {
+        self.put("Rules.cpp", """struct Helper {
             Helper() = delete;
             void process(cova::Context& ctx) { ctx.error("unexpected helper"); }
         };
@@ -140,14 +155,16 @@ class DerivedCases:
                     ctx.addMember(cls.qualified, "int result = " + std::to_string(value) + ";");
                 }
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("Data.cova", "#Helper(number = 8) struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.result != 8; }")
         self.generate("--allow-annotations")
         self.build_run()
 
     def test_processor_dispatches_repeated_arguments_to_helper(self):
-        self.put("Rules.cova", """struct Accessor {
+        self.put("Rules.cpp", """struct Accessor {
             static void generate(const cova::Field& f, cova::Context& ctx, const std::string& name) {
                 ctx.addMember(f.owner, "public: int " + name + "() const { return " + f.name + "; }");
             }
@@ -158,7 +175,9 @@ class DerivedCases:
                     for (const auto& args : f.annotations("Read"))
                         Accessor::generate(f, ctx, args.get<std::string>(0));
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(GenerateAccessors)""", self.annotation)
         self.put("Data.cova", 'class Data { #Read("read") #Read("alias") int value = 23; };')
         self.put("main.cpp", """#include <Data.hpp>
             int main() { Data d; return d.read() != 23 || d.alias() != 23; }""")
@@ -189,7 +208,7 @@ class DerivedCases:
                     #Bind void tick() {}
                 };
             }""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 auto get = [&](const std::string& key) -> const cova::Class* {
                     for (const auto& cls : ctx.classes()) if (cls.qualified == key) return &cls;
@@ -213,7 +232,9 @@ class DerivedCases:
                     !parent.methods.at(0).has("Bind")) ctx.error("lost inherited metadata");
                 ctx.addMember(hero->qualified, "int initial = " + parent.fields.at(0).initializer + ";");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Actors.hpp>
             #include <Icons.hpp>
             #include <type_traits>
@@ -231,9 +252,11 @@ class DerivedCases:
         self.put("Bad.cova", """using namespace ui;
             using namespace game;
             struct Bad : Entity {};""")
-        self.put("Reject.cova", """struct Reject : cova::Processor {
+        self.put("Reject.cpp", """struct Reject : cova::Processor {
             void process(cova::Context& ctx) override { ctx.error("processor ran too early"); }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Reject)""", self.annotation)
         self.generate("--allow-annotations", "--host-std", "11", error="ambiguous")
         self.assertFalse(self.outputs())
 
@@ -250,7 +273,7 @@ class DerivedCases:
             struct Aliased : Actor {};
             struct Indirect : Legacy {};
         }""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* entity = ctx.findClass("::engine::Entity");
                 if (!entity || ctx.findClass("Entity")) ctx.error("expected exact class lookup");
@@ -268,7 +291,9 @@ class DerivedCases:
                 if (count != 6) ctx.error("missing base");
                 ctx.addUnit("Generated", "struct Extra : public ::engine::Entity {};");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Types.hpp>
             #include <Generated.hpp>
             #include <type_traits>
@@ -288,13 +313,15 @@ class DerivedCases:
                 using ext::Entity;
                 struct Child : public Entity {};
             }""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto& base = ctx.findClass("game::Child")->bases.at(0);
                 if (base.spelling != "Entity" || !base.qualified.empty() || base.declaration)
                     ctx.error("attached the wrong Entity");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Root.hpp>
             #include <Child.hpp>
             #include <type_traits>
@@ -304,9 +331,11 @@ class DerivedCases:
         self.build_run(standard=11)
 
     def test_base_cycle_rejected_before_processor_runs(self):
-        self.put("Fail.cova", """struct Reject : cova::Processor {
+        self.put("Fail.cpp", """struct Reject : cova::Processor {
             void process(cova::Context& ctx) override { ctx.error("processor ran too early"); }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Reject)""", self.annotation)
         for source in ("struct A : A {};", "struct A : B {}; struct B : A {};"):
             self.put("Data.cova", source)
             self.generate("--allow-annotations", error="inheritance cycle")
@@ -338,7 +367,7 @@ class DerivedCases:
             };
         }
         namespace ui { struct Entity {}; }""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* agent = ctx.findClass("game::Agent");
                 const auto* entity = ctx.findClass("engine::Entity");
@@ -399,7 +428,9 @@ class DerivedCases:
                 if (!prop.has("Property")) ctx.error("lost target annotations");
                 ctx.addMember(agent->qualified, "int initial = " + prop.initializer + ";");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Agent.hpp>
             int main() {
                 engine::Entity e;
@@ -426,7 +457,7 @@ class DerivedCases:
                 auto tail() const -> data::Token* { return nullptr; }
                 bool empty(void) const { return true; }
             };""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* token = ctx.findClass("data::Token");
                 const auto* box = ctx.findClass("Box");
@@ -486,7 +517,9 @@ class DerivedCases:
                 check(tail.returnType, "data::Token*");
                 if (!box->methods.at(2).parameters.empty()) ctx.error("void parameter list");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Box.hpp>
             int main() {
                 Box box;
@@ -505,7 +538,7 @@ class DerivedCases:
             };
         }""")
         self.put("B.cova", """namespace game { struct B { const A* peer = nullptr; }; }""")
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* a = ctx.findClass("game::A");
                 const auto* b = ctx.findClass("game::B");
@@ -517,7 +550,9 @@ class DerivedCases:
                 const auto& data = a->methods.at(1).parameters.at(0);
                 if (data.name != "data" || data.type.spelling != "const int[]") ctx.error("array argument");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("main.cpp", """#include <A.hpp>
             #include <B.hpp>
             int main() {
@@ -540,7 +575,7 @@ class DerivedCases:
                     return rows[0][0] + offset;
                 }
             };""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* grid = ctx.findClass("Grid");
                 if (!grid || grid->fields.size() != 5) ctx.error("lost fields");
@@ -569,7 +604,9 @@ class DerivedCases:
                     p[1].type.arrayDimensions != std::vector<std::string>{"2", "4"})
                     ctx.error("array parameters");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Grid.hpp>
             int main() {
                 const Grid grid;
@@ -596,7 +633,7 @@ class DerivedCases:
             inline constexpr int add(int x) noexcept { return x + 1; }
             consteval int maxScore() { return Score::limit(); }
             void reject(int) = delete;""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* source = ctx.findClass("Source");
                 const auto* score = ctx.findClass("Score");
@@ -625,7 +662,9 @@ class DerivedCases:
                     !f.at(1).isConsteval || f[1].isNoexcept || !f.at(2).isDeleted || f[2].isDefaulted)
                     ctx.error("free function specifiers");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Score.hpp>
             int main() {
                 Score s;
@@ -657,7 +696,7 @@ class DerivedCases:
                 explicit operator bool() const noexcept { return callback != nullptr; }
                 int operator()(int x) const { return callback(x); }
             };""")
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto& s = *ctx.findClass("Slots");
                 if (s.fields.size() != 7 || s.methods.size() != 3) ctx.error("wrong member kind");
@@ -688,7 +727,9 @@ class DerivedCases:
                     !s.methods[1].explicitExpression.empty() ||
                     s.methods[2].name != "operator()") ctx.error("operator metadata");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("main.cpp", """#include <Slots.hpp>
             int next(int value) { return value + 1; }
             int main() {
@@ -734,7 +775,7 @@ class DerivedCases:
                 }
                 auto create() -> int(*)(int) noexcept { return nullptr; }
             };""")
-        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto& a = *ctx.findClass("Access");
                 const auto& local = a.fields.at(0).type;
@@ -751,7 +792,9 @@ class DerivedCases:
                 if (make.isNoexcept || cb.pointerDepth != 1 || !cb.isPartial || cb.declaration ||
                     cb.spelling != "int(*)(int) noexcept") ctx.error("trailing callback");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Inspect)""", self.annotation)
         self.put("main.cpp", """#include <Access.hpp>
             int main() {
                 Access a;
@@ -807,7 +850,7 @@ class DerivedCases:
                 const Other* const& get() const { return data; }
                 decltype(sizeof(const Alias*)) bytes = 0;
             };""")
-        self.put("Check.cova", """struct Check : cova::Processor {
+        self.put("Check.cpp", """struct Check : cova::Processor {
             void process(cova::Context& ctx) override {
                 const auto* data = ctx.findClass("engine::Data");
                 const auto* cls = ctx.findClass("Holder");
@@ -827,7 +870,9 @@ class DerivedCases:
                 if (opaque.declaration || opaque.isConst || opaque.isPointer())
                     ctx.error("decltype tokens leaked");
             }
-        };""", self.annotation)
+        };
+
+        COVA_PROCESSOR(Check)""", self.annotation)
         self.put("main.cpp", """#include <Data.hpp>
             int main() { Holder h; return h.get() != nullptr; }""")
         self.generate("--allow-annotations", "--host-std", "11")

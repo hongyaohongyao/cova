@@ -3,7 +3,7 @@
 #include <detail/game/Enemy.hpp>
 #include <detail/game/Player.hpp>
 
-#line 3 "src/annotation/Batch.cova:8 [processor GenerateUpdate] [game/BatchUpdate.cova]"
+#line 3 "src/annotation/Batch.cpp [game/BatchUpdate.cova]"
 auto game::batchUpdate(std::string& trace, game::Enemy& c0, game::Player& c1) -> void {
     c1.sample(trace);
     c0.think(trace);

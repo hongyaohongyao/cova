@@ -158,7 +158,7 @@ The application can stay on C++11 while `covac` is built with C++20. The annotat
 ## How it works
 
 ```text
-src/annotation/*.cova      src/cova/**/*.cova       src/cpp/**/*
+src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
          │                       │                        │
          │                       ▼                        │
          │                 collect declarations           │
@@ -177,6 +177,8 @@ compile/run processors ◄────────┘                        │
                                            ▼
                                        application
 ```
+
+Write processors in native `.cpp` files and register each class with `COVA_PROCESSOR(Type)` at global scope. See [Getter.cpp](src/annotation/Getter.cpp).
 
 Public include paths do **not** contain a `cova/` or `cpp/` prefix:
 
