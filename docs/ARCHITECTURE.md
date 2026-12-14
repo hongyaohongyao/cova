@@ -36,8 +36,8 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 ## Compiler phases
 
 1. **Parse each Cova buffer once** with Tree-sitter. Collect CST subjects, their source ranges and attached annotations. Generated member fragments use a class context.
-2. **Expand built-ins** in source order and construct the SDK snapshot. The C++ consumer reads declarator, type, parameter, base and body nodes. It records references with scope, call, indirection, template and visibility information. Source buffers back the SDK source spans.
-3. **Run host processors** on the snapshot. Cova units, declarations and members produced by a processor take the same CST path. Raw C++ inserts belong to the output layer.
+2. **Build the immutable SDK snapshot** from CST subjects and source buffers. Bind typed user arguments to declarations. Keep syntax annotations in the CST so paths and conditional expressions are never evaluated as host C++ arguments.
+3. **Run one processor round**. The generated runner invokes the built-in and project processors sequentially on the same snapshot with separate patch buffers. After all invocations succeed, merge syntax edits, refresh affected declarations from the retained trees, then merge SDK insertions and generated units. No processor sees another processor’s output in this round.
 4. **Split definitions** after the changes have been applied. Compose implementation signatures from CST fragments and resolve class-local result types against the updated member lists. Host definitions are split separately before their registration program is compiled.
 5. **Resolve dependencies and emit C++**. Resolve structural references and imports, sort definitions, then emit public and forward headers, implementation files and internal type headers.
 6. **Compile and link** generated and handwritten C++ with the native toolchain. Processor objects stay on the host.
@@ -50,12 +50,14 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 | --- | --- | --- |
 | Map grammar symbols to Cova roles | [schema.hpp](../tools/covac/schema.hpp) | Tree-sitter symbol IDs, bound once per grammar |
 | Project a declaration or a reference | [SubjectMapper](../tools/covac/subjects.cpp) | A role and CST fields, including the declarator chain |
-| Expand a built-in annotation | [builtins.cpp](../tools/covac/builtins.cpp) | Annotation nodes in source order |
+| Expand a built-in annotation | [SDK built-ins](../sdk/detail/builtins.hpp) | Annotation nodes in source order |
 | Add a project-specific annotation | [Processor SDK](../sdk/annotation.hpp) | An immutable project snapshot |
 | Register a compiler pass | [pipeline.cpp](../tools/covac/pipeline.cpp) | A typed compilation context |
 | Plan dependencies, render or write files | [generator.cpp](../tools/covac/generator.cpp) | Subject references, unit plans and rendered files respectively |
 
-The compiler schedules internal processors statically. Application processors continue to use the SDK and do not need to link against Tree-sitter.
+The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor` interface. [The bridge](../tools/covac/builtins.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. The runner reads a per-invocation binary sidecar alongside the patch output. Nodes are borrowed views into this snapshot. No Tree-sitter pointers or runtime libraries cross into the runner.
+
+The processor sources need to compile before project processors exist. These bootstrap inputs, generated fragments and builds without an enabled host runner use the same built-ins in-process. Generated fragments cannot introduce new user annotations. This keeps processor expansion non-recursive.
 
 A [Subject](../tools/covac/project.hpp) carries a typed declaration kind. Its references, alias targets and imports carry a Name with a global flag and ordered identifier segments. For example, `::lib /* comment */ :: Item` has segments `lib` and `Item` and starts at global scope. Resolution walks parent scopes by removing a segment. Strings are produced for symbol table keys, SDK display and output. The original source buffers preserve spelling and comments independently.
 
@@ -88,7 +90,7 @@ See [the subproject example](../examples/subproject/README.md) and [contribution
 - Nested classes and structs get forward declarations at their original access level. Keep nested definitions before by-value uses. Write methods in the class. Out-of-line member and free function definitions use the qualified source name. Namespaced definitions use trailing return types to keep class aliases visible. Function dependencies use the qualified name as an overload-set key. Class friendship does not require the complete friend type. Nested annotations are not yet a separate processor API.
 - Public variables and types share a dependency graph. A declaration's own name (for example `Mode` in `enum class Mode`) is not a prerequisite. Initializers and enum values can require constants from other units. For implementation definitions, covac orders direct references between variables within one translation unit, including file-local variables. This cannot guarantee dynamic initialization order between translation units or infer reads hidden behind calls. Use constexpr where possible.
 - Template declarations and definitions remain in headers. For an implementation-only nested type, define `struct Owner::State { ... };` at file scope in the same namespace after the owner. covac emits it before the out-of-line member functions. Declare it inside the owner if its access differs from the default.
-- The grammar inherits tree-sitter-cpp. The CST supplies source ranges and annotation arguments. Built-in processors lower includes and conditions. The splitter and dependency planner consume structured declarations without re-lexing the source. User processors read metadata on declarations. See [the grammar](../grammar/README.md).
+- The grammar inherits tree-sitter-cpp. The CST supplies source ranges and annotation arguments. Built-in processors lower includes and conditions. The splitter and dependency planner consume structured declarations without re-lexing the source. All annotation processors can read the original CST and declaration metadata in the project round. See [the grammar](../grammar/README.md).
 - Use annotation syntax in every Cova scope. Only the emitted C++ uses preprocessor directives.
 
 A file or namespace scope anonymous namespace is emitted as C++ in the current implementation file. A scoped #private_scope { ... } block emits its contents in the enclosing namespace without introducing another scope. Private directives, helpers and anonymous namespaces share an ordered stream after the unit header and before inferred implementation dependencies and emitted definitions. Helpers are native C++ and do not enter the public dependency graph or processor metadata. Include their dependencies explicitly. To give a helper internal linkage, use an anonymous namespace or static.

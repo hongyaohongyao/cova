@@ -16,7 +16,7 @@ void split(Compilation &c) {
 }
 constexpr Processor<Compilation> phases[] = {
     {"host definitions", host_layout},        {"snapshot type resolution", resolve},
-    {"user annotations", expand_annotations}, {"final type resolution", resolve},
+    {"built-in and user processors", expand_annotations}, {"final type resolution", resolve},
     {"definition splitting", split},          {"output planning", emit_project},
 };
 } // namespace

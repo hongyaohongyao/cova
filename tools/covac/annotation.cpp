@@ -94,9 +94,9 @@ void annotate(Project& p, const Project& host, const Options& opt) {
     if (!host.decls.empty()) p.registry = register_host(host, opt, host_includes);
 
     // Assign stable source handles and validate each annotated declaration.
-    bool has_annotations = false;
     Targets targets(1); // Reserve zero for SDK objects with no source declaration.
     auto bind = [&](Decl& d, size_t i, size_t j) {
+        if (d.kind == Kind::Directive) return;
         d.source_id = targets.size();
         targets.emplace_back(i, j);
         for (const auto& a : d.attrs) {
@@ -106,18 +106,23 @@ void annotate(Project& p, const Project& host, const Options& opt) {
             if (!record(d.kind) && d.kind != Kind::Alias && d.kind != Kind::Field &&
                 d.kind != Kind::Method && d.kind != Kind::Function)
                 error(a.origin, "unsupported annotation target " + spelling(d.kind));
-            has_annotations = true;
         }
     };
-    for (size_t i = 0; i < p.decls.size(); ++i) {
-        auto& d = p.decls[i];
-        bind(d, i, string::npos);
-        for (size_t j = 0; j < d.members.size(); ++j) bind(d.members[j], i, j);
-    }
+    auto index_snapshot = [&] {
+        targets.resize(1);
+        for (size_t i = 0; i < p.decls.size(); ++i) {
+            auto& d = p.decls[i];
+            bind(d, i, string::npos);
+            for (size_t j = 0; j < d.members.size(); ++j) bind(d.members[j], i, j);
+        }
+    };
+    index_snapshot();
 
     // The host compiler also checks argument expressions when no processor consumes them.
-    if (!has_annotations && p.registry.processors.empty() && opt.processors.empty()) return;
-    const auto results = run_processors(p, opt, host_includes);
+    if (!p.deferred) return;
+    auto results = run_processors(p, opt, host_includes);
+    finish_syntax(p, results);
+    index_snapshot();
     merge_processor_outputs(p, opt, results, targets);
     // Generated declarations take part in final dependency analysis only.
     if (!results.empty()) std::cout << "Executed " << results.size() << " processor(s)\n";

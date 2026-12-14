@@ -182,6 +182,7 @@ int start(int argc, char** argv) {
             parse_source(host, host.units.size()-1, text, path.generic_string(), Input::host);
         }
     }
+    p.deferred = opt.allow_annotations || !host.decls.empty() || !opt.processors.empty();
     for (const auto& path : paths) {
         const auto rel = path.lexically_relative(opt.root).replace_extension("").generic_string();
         if (rel.starts_with("detail/") || rel.ends_with(".fwd") ||

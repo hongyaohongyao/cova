@@ -92,6 +92,27 @@ struct Data { std::uint32_t id; };
 
 ## Processors · 注解
 
+业务代码的内置和用户 Processor 在同一轮顺序执行，读取同一份只读快照。所有输出等整轮成功才合并。例如 `#Pack(1) #Inspect(17) struct Data { char x; int y; };` 中的两个注解都指向同一个结构体。用户 Processor 可以检查原始参数和主体。
+
+```cpp
+struct Inspect : cova::Processor {
+    void process(cova::Context& ctx) override {
+        for (auto tag : ctx.annotations("Inspect")) {
+            auto type = tag.subject();
+            if (!type || type.type() != "struct_specifier")
+                ctx.error(tag, "Inspect requires a struct");
+            ctx.addInclude(tag, "vector");
+        }
+    }
+};
+```
+
+- `ctx.annotations()` 按输入文件和源码顺序返回所有注解。传入名字可筛选。独立指令不保证有主体，先判断 `tag.subject()` 是否有效。
+- `ctx.roots()` 和 `ctx.root(fileId)` 访问原始语法树。对 SDK 类、字段、方法或函数调用 `ctx.cst(item)` 可以回到语法节点。
+- `field("name")`、`parent()`、`firstChild()`、`nextSibling()` 和 `children()` 用于导航。`children(true)` 只取具名子节点。`arguments()` 排除注释并保留原始表达式节点。需要求值结果时使用声明的 `annotation("Inspect").get<int>(0)`。
+- `text()` 取原文，`span()` 给出文件编号和 UTF-8 字节区间 `[begin, end)`。节点只在快照有效期内可用。用 `ctx.wrap(tag, before, after)` 包裹主体，或用 `ctx.addInclude(tag, path)` 在注解处生成引用。同一位置的重复指令会报错。
+- Processor 自身的源码先由内置规则引导编译。生成的片段不会递归触发用户 Processor。完整混合示例见 [test_same_round_builtin_and_custom_cst](../tests/test.py)。
+
 [Dictionary](../examples/dictionary/src/annotation/Updates.cova) reads `#Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
 
 [Godot](../examples/godot_macro) shows two distinct insertion points. `ctx.insertCpp` inserts the GDCLASS macro immediately inside the class. `ctx.addMember` adds a method that goes through declaration and implementation generation.

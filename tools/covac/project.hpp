@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -207,10 +208,14 @@ struct HostRegistry {
 };
 inline constexpr const char *named_entry = "processor-units.cxx";
 enum class Input { business, host, generated };
+namespace cst { class Context; }
 struct Project {
+    bool deferred = false;
+    vector<std::shared_ptr<cst::Context>> trees;
     HostRegistry registry;
     vector<Unit> units;
     vector<Decl> decls;
+    vector<string> syntax_snapshots;
     vector<string> sources;            // Original and generated Cova input buffers.
     std::map<string, Strings> bundles; // CMake entry -> virtual unit stems
     std::map<string, size_t> named;    // Cova-managed types only
@@ -224,6 +229,7 @@ struct Project {
 string read_file(const fs::path &);
 void parse_source(Project &, size_t, const string &, const string &, Input, Name ns = {},
                   const string &owner = "");
+void finish_syntax(Project &, vector<vector<Patch>> &);
 void annotate(Project &, const Project &host, const Options &);
 void split_definitions(Project &);
 

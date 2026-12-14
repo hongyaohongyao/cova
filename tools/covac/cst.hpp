@@ -14,8 +14,8 @@ using View = std::string_view;
 using Symbol = TSSymbol;
 
 struct Tree {
-    const string &source;
-    const string &file;
+    const string source;
+    const string file;
     std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser{ts_parser_new(), ts_parser_delete};
     std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree{nullptr, ts_tree_delete};
 
@@ -62,12 +62,16 @@ class Context {
     // Actions run when the corresponding declaration has been materialized.
     std::map<size_t, vector<std::function<void(Decl &)>>> actions;
     vector<Edit> edits;
+    // CST coordinates always refer to the input. Only emitted text grows.
+    std::map<size_t, size_t> growth;
+    size_t translated(size_t offset) const {
+        auto it = growth.upper_bound(offset);
+        return offset + (it == growth.begin() ? 0 : std::prev(it)->second);
+    }
     explicit Context(const string &s, const string &file) : syntax(s, file) {}
     void replace(Node n, string text) {
         // Preserve byte offsets and line numbers for SDK source ranges.
         auto original = syntax.text(n);
-        if (text.size() > original.size())
-            error(syntax.where(n), "annotation expansion exceeds source span");
         for (size_t i = text.size(); i < original.size(); ++i)
             text += original[i] == '\n' ? '\n' : ' ';
         edits.push_back({ts_node_start_byte(n), ts_node_end_byte(n), std::move(text)});
@@ -75,6 +79,7 @@ class Context {
     string apply() {
         std::sort(edits.begin(), edits.end(), [](const auto &a, const auto &b) { return a.begin < b.begin; });
         string out;
+        growth.clear();
         size_t previous = 0;
         for (const auto &edit : edits) {
             if (edit.begin < previous)
@@ -82,6 +87,8 @@ class Context {
             out.append(syntax.source, previous, edit.begin - previous);
             out += edit.replacement;
             previous = edit.end;
+            if (edit.replacement.size() > edit.end - edit.begin)
+                growth[previous] = out.size() - previous;
         }
         return out.append(syntax.source, previous);
     }
@@ -132,5 +139,6 @@ class Context {
                                                              {symbol("preproc_include"), reject}};
 };
 
-void expand(Context &);
+void expand(Context &, string *snapshot);
+void apply_patch(Context &, uint32_t, const Patch &);
 } // namespace covac::cst

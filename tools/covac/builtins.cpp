@@ -1,125 +1,117 @@
+#include "../../sdk/detail/builtins.hpp"
 #include "cst.hpp"
+#include <sstream>
 
 namespace covac::cst {
 namespace {
-void include(Context &c, Node n) {
-    auto args = field(n, "arguments");
-    if (ts_node_is_null(args) || ts_node_named_child_count(args) != 1)
-        error(c.syntax.where(n), "expected #include(\"path\")");
-    auto literal = ts_node_named_child(args, 0);
-    if (ts_node_symbol(literal) != symbol("string_literal") || ts_node_named_child_count(literal) != 1 ||
-        ts_node_symbol(ts_node_named_child(literal, 0)) != symbol("string_content") ||
-        View(ts_node_type(ts_node_child(literal, 0))) != R"(")")
-        error(c.syntax.where(n), "expected a plain include path");
-    const auto path = c.syntax.text(ts_node_named_child(literal, 0));
-    if (path.empty() || path.find_first_of("\r\n<>") != View::npos)
-        error(c.syntax.where(n), "expected a nonempty literal include path using /");
-    c.directives.insert(ts_node_start_byte(n));
-    c.public_includes.insert(ts_node_start_byte(n));
-    c.replace(n, "#include <" + string(path) + ">");
-}
-void private_scope(Context &c, Node n) {
-    if (ts_node_symbol(ts_node_parent(n)) != symbol("annotation_block") ||
-        !ts_node_is_null(field(n, "arguments")))
-        error(c.syntax.where(n), "expected #private_scope { ... }");
-    c.replace(n, "");
-}
-void forbidden(Context &c, Node n) {
-    error(c.syntax.where(n), "unsupported directive #" + c.name(n));
-}
-struct Branch {
-    Node parent;
-    bool ended = false;
-};
-struct Processors {
-    Context &c;
-    vector<Branch> stack;
-    std::map<uint32_t, size_t> by_start;
-    using Rule = std::function<void(Node)>;
-    std::map<string, Rule> rules;
-
-    enum class Position { open, alternate, fallback, close };
-    void conditional(Node n, Position pos) {
-        auto args = field(n, "arguments");
-        const bool empty = pos == Position::fallback || pos == Position::close;
-        if (ts_node_is_null(args) || ts_node_named_child_count(args) != (empty ? 0u : 1u))
-            error(c.syntax.where(n), "wrong arguments for #" + c.name(n));
-        auto value = empty ? View{} : c.syntax.text(ts_node_named_child(args, 0));
-        if (value.find_first_of("\r\n") != View::npos)
-            error(c.syntax.where(n), "expected a single line condition");
-        c.directives.insert(ts_node_start_byte(n));
-        auto parent = ts_node_parent(n);
-        if (pos == Position::open)
-            stack.push_back({parent});
-        else if (stack.empty() || !ts_node_eq(stack.back().parent, parent))
-            error(c.syntax.where(n), "unmatched conditional directive");
-        else if (pos == Position::close)
-            stack.pop_back();
-        else if (stack.back().ended)
-            error(c.syntax.where(n), "conditional branch after #else()");
-        else
-            stack.back().ended = pos == Position::fallback;
-        c.replace(n, "#" + c.name(n) + (empty ? "" : " " + string(value)));
+struct Projection {
+    cova::detail::SyntaxTree &tree;
+    std::map<View, uint32_t> words;
+    std::map<uint32_t, uint32_t> subjects;
+    uint32_t word(View s) {
+        auto [it, added] = words.emplace(s, uint32_t(words.size()));
+        if (added)
+            tree.names.emplace_back(s);
+        return it->second;
     }
-    explicit Processors(Context &ctx) : c(ctx) {
-        rules["Pack"] = [this](Node n) { pack(n); };
-        rules["include"] = [this](Node n) { include(c, n); };
-        rules["private_scope"] = [this](Node n) { private_scope(c, n); };
-        for (auto key : {"define", "undef", "pragma", "error", "warning", "line"})
-            rules[key] = [this](Node n) { forbidden(c, n); };
-        for (auto key : {"if", "ifdef", "ifndef"})
-            rules[key] = [this](Node n) { conditional(n, Position::open); };
-        rules["elif"] = [this](Node n) { conditional(n, Position::alternate); };
-        rules["else"] = [this](Node n) { conditional(n, Position::fallback); };
-        rules["endif"] = [this](Node n) { conditional(n, Position::close); };
-    }
-    Attachment &subject(Node tag) {
-        auto target = ts_node_next_named_sibling(tag);
-        while (!ts_node_is_null(target) &&
-               (ts_node_is_extra(target) || ts_node_symbol(target) == symbol("annotation")))
-            target = ts_node_next_named_sibling(target);
-        if (ts_node_is_null(target) || !by_start.contains(ts_node_start_byte(target)))
-            error(c.syntax.where(tag), "annotation needs a subject");
-        return c.subjects.at(by_start.at(ts_node_start_byte(target)));
-    }
-    void pack(Node tag) {
-        auto args = field(tag, "arguments");
-        static const std::set<View> sizes{"1", "2", "4", "8", "16"};
-        if (ts_node_is_null(args) || ts_node_named_child_count(args) != 1 ||
-            !sizes.contains(c.syntax.text(ts_node_named_child(args, 0))))
-            error(c.syntax.where(tag), "#Pack requires a power of two from 1 to 16");
-        auto size = string(c.syntax.text(ts_node_named_child(args, 0)));
-        auto target = subject(tag).node;
-        auto kind = ts_node_symbol(target);
-        if (kind != symbol("class_specifier") && kind != symbol("struct_specifier"))
-            error(c.syntax.where(tag), "#Pack requires a record");
-        c.actions[ts_node_start_byte(target)].push_back([size](Decl &d) {
-            d.inserts.before.push_back("#pragma pack(push, " + size + ")");
-            d.inserts.after.push_back("#pragma pack(pop)");
-        });
-        c.replace(tag, "");
-    }
-    void bind(Node tag) {
-        subject(tag).attributes.push_back(tag);
-        c.replace(tag, "");
-    }
-    void run() {
-        for (size_t i = 0; i < c.subjects.size(); ++i)
-            by_start.emplace(ts_node_start_byte(c.subjects[i].node), i);
-        // Tree traversal supplies source order, including nested conditional groups.
-        for (auto tag : c.tags) {
-            auto it = rules.find(c.name(tag));
-            if (it != rules.end())
-                it->second(tag);
-            else
-                bind(tag);
+    void visit(TSTreeCursor &cursor, uint32_t parent = 0) {
+        auto n = ts_tree_cursor_current_node(&cursor);
+        auto fieldName = ts_tree_cursor_current_field_name(&cursor);
+        auto id = uint32_t(tree.nodes.size() + 1);
+        auto begin = ts_node_start_byte(n);
+        tree.nodes.push_back({begin, ts_node_end_byte(n), parent, 0, word(ts_node_type(n)),
+                              word(fieldName ? fieldName : ""),
+                              uint32_t(ts_node_is_named(n)) | uint32_t(ts_node_is_extra(n)) << 1, 0});
+        if (ts_node_symbol(n) == symbol("annotation"))
+            tree.tags.push_back(id);
+        if (parent && ts_node_is_named(n)) {
+            auto found = subjects.find(begin);
+            if (found != subjects.end() && !found->second)
+                found->second = id;
         }
-        if (!stack.empty())
-            error(c.syntax.file, "unclosed conditional directive");
+        if (ts_tree_cursor_goto_first_child(&cursor)) {
+            do {
+                visit(cursor, id);
+            } while (ts_tree_cursor_goto_next_sibling(&cursor));
+            ts_tree_cursor_goto_parent(&cursor);
+        }
+        tree.nodes[id - 1].next = uint32_t(tree.nodes.size() + 1);
     }
 };
+Node target(Node tag) {
+    auto n = ts_node_next_named_sibling(tag);
+    while (!ts_node_is_null(n) && (ts_node_is_extra(n) || ts_node_symbol(n) == symbol("annotation")))
+        n = ts_node_next_named_sibling(n);
+    return n;
+}
 } // namespace
-void expand(Context &c) {
-    Processors(c).run();
+void apply_patch(Context &c, uint32_t begin, const Patch &patch) {
+    auto it = std::lower_bound(c.tags.begin(), c.tags.end(), begin,
+                               [](Node n, uint32_t pos) { return ts_node_start_byte(n) < pos; });
+    if (it == c.tags.end() || ts_node_start_byte(*it) != begin)
+        error(c.syntax.file, "invalid annotation handle");
+    auto tag = *it;
+    if (patch.kind == 'A' || patch.kind == 'B') {
+        auto n = target(tag);
+        if (ts_node_is_null(n))
+            error(c.syntax.where(tag), "annotation needs a subject");
+        c.actions[ts_node_start_byte(n)].push_back([kind = patch.kind, code = patch.code](Decl &d) {
+            (kind == 'B' ? d.inserts.before : d.inserts.after).push_back(code);
+        });
+        return;
+    }
+    if (!c.directives.insert(begin).second)
+        error(c.syntax.where(tag), "duplicate directive");
+    if (patch.kind == 'H')
+        c.public_includes.insert(begin);
+    c.replace(tag, patch.code);
+}
+void expand(Context &c, string *snapshot) {
+    if (!snapshot && c.tags.empty())
+        return;
+    cova::Snapshot project;
+    if (!snapshot)
+        project.sources->add(c.syntax.source);
+    auto &tree = project.syntax.emplace_back();
+    Projection projection{tree, {}, {}};
+    for (const auto &s : c.subjects)
+        projection.subjects.emplace(ts_node_start_byte(s.node), 0);
+    auto cursor = ts_tree_cursor_new(c.syntax.root());
+    projection.visit(cursor);
+    ts_tree_cursor_delete(&cursor);
+    std::map<uint32_t, Attachment *> subjects;
+    for (auto &s : c.subjects)
+        subjects.emplace(ts_node_start_byte(s.node), &s);
+    for (size_t i = 0; i < c.tags.size(); ++i) {
+        auto tag = c.tags[i];
+        auto n = target(tag);
+        auto found = ts_node_is_null(n) ? subjects.end() : subjects.find(ts_node_start_byte(n));
+        if (found != subjects.end())
+            tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);
+        if (!cova::detail::syntaxAnnotation(c.name(tag))) {
+            if (found == subjects.end())
+                error(c.syntax.where(tag), "annotation needs a subject");
+            found->second->attributes.push_back(tag);
+        }
+    }
+    if (snapshot) {
+        std::ostringstream out;
+        tree.write(out);
+        *snapshot = std::move(out).str();
+    } else {
+        cova::Context ctx(c.syntax.file, project);
+        try {
+            cova::detail::invokeBuiltins(ctx);
+        } catch (const std::exception &e) {
+            error(c.syntax.file, e.what());
+        }
+        for (const auto &emission : ctx.patches()) {
+            auto offset = std::stoul(emission.target.substr(emission.target.find(':') + 1));
+            apply_patch(c, uint32_t(offset), {emission.target, emission.code, emission.kind});
+        }
+    }
+    for (auto tag : c.tags)
+        if (!c.directives.contains(ts_node_start_byte(tag)))
+            c.replace(tag, "");
 }
 } // namespace covac::cst

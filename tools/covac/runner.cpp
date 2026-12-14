@@ -302,7 +302,7 @@ Program processor_source(const Project& project, const std::vector<fs::path>& pr
     const auto& registry = project.registry;
     Program program;
     std::ostringstream out;
-    out << "#include <annotation.hpp>\n#include <fstream>\n" << registry.source;
+    out << "#include <annotation.hpp>\n#include <detail/builtins.hpp>\n#include <fstream>\n" << registry.source;
 
     // Each legacy processor has a private process() in its own translation unit.
     // Only the named bridges have external linkage. A single processor can use
@@ -350,12 +350,14 @@ int main(int argc, char** argv) {
         output.open(argv[1], std::ios::binary);
 )HOST";
     emit_snapshot(out, project);
+    out << "        project.loadSyntax(std::string(argv[1]) + \".cst\", " << project.syntax_snapshots.size() << ");\n";
     auto invoke = [&](const string& label, const string& entry) {
         out << "        current = " << literal(label) << ";\n"
             << "        { cova::Context ctx(current, project);\n"
             << "          " << entry << "(ctx);\n"
             << "          covac_write(ctx, output); }\n";
     };
+    invoke("Cova builtins", "::cova::detail::invokeBuiltins");
     for (const auto& proc : registry.processors)
         invoke(proc.label(), "::cova::detail::invokeProcessor<::" + proc.key + ">");
     for (size_t i = 0; i < processors.size(); ++i)
@@ -488,7 +490,7 @@ std::vector<std::vector<Patch>> read_patches(const fs::path& path, size_t calls)
         while (count--) {
             size_t n, m;
             char kind;
-            if (!(input >> kind >> n >> m) || (kind != 'M' && kind != 'D' && kind != 'U' && kind != 'I') ||
+            if (!(input >> kind >> n >> m) || (kind != 'M' && kind != 'D' && kind != 'U' && kind != 'I' && kind != 'H' && kind != 'P' && kind != 'A' && kind != 'B') ||
                 input.get() != '\n' || n > size || m > size - n)
                 invalid();
             Patch p{string(n, '\0'), string(m, '\0'), kind};
@@ -502,7 +504,7 @@ std::vector<std::vector<Patch>> read_patches(const fs::path& path, size_t calls)
 
 fs::path run_host(const Program& program, const fs::path& work, const fs::path& sdk,
                   const string& cxx, const string& standard, const std::vector<fs::path>& includes,
-                  const string& output_name = "patches.dat") {
+                  const string& output_name = "patches.dat", const std::vector<string>* syntax = nullptr) {
     if (!fs::is_regular_file(sdk / "annotation.hpp"))
         throw std::runtime_error("missing annotation SDK under " + sdk.string());
     const auto directory = fs::absolute(work);
@@ -584,6 +586,12 @@ fs::path run_host(const Program& program, const fs::path& work, const fs::path& 
     } else {
         std::cout << "Reused host annotation runner\n";
     }
+    if (syntax) {
+        std::ofstream sidecar;
+        sidecar.exceptions(std::ios::failbit | std::ios::badbit);
+        sidecar.open(output.string() + ".cst", std::ios::binary);
+        for (const auto& tree : *syntax) sidecar.write(tree.data(), tree.size());
+    }
     fs::remove(output);
     execute({exe.string(), output.string()}, "executing host annotation runner");
     return output;
@@ -625,7 +633,7 @@ std::vector<std::vector<Patch>> run_processors(const Project& project, const Opt
                                                const std::vector<fs::path>& includes) {
     const auto& registry = project.registry;
     auto path = run_host(processor_source(project, opt.processors),
-                         opt.out / "host" / "processors", opt.sdk, opt.host, opt.host_std, includes);
-    return read_patches(path, registry.processors.size() + opt.processors.size());
+                         opt.out / "host" / "processors", opt.sdk, opt.host, opt.host_std, includes, "patches.dat", &project.syntax_snapshots);
+    return read_patches(path, 1 + registry.processors.size() + opt.processors.size());
 }
 } // namespace covac

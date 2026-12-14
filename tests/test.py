@@ -529,6 +529,48 @@ struct Verify : cova::Processor {
         self.generate(error="--allow-annotations")
         self.assertFalse(self.outputs())
 
+    def test_same_round_builtin_and_custom_cst(self):
+        self.put("Inspect.cova", r"""struct Inspect : cova::Processor {
+            void process(cova::Context& ctx) override {
+                auto tag = ctx.annotations("Inspect").at(0);
+                auto type = tag.subject();
+                auto pack = ctx.annotations("Pack").at(0);
+                auto inc = ctx.annotations("include").at(0);
+                auto root = ctx.root(tag.span().fileId);
+                if (ctx.roots().size() != 2) ctx.error("CST root count");
+                if (root.type() != "translation_unit") ctx.error("CST root kind");
+                if (tag.parent() != root) ctx.error("CST annotation parent");
+                if (type != pack.subject()) ctx.error("CST stacked tags");
+                if (ctx.cst(*ctx.findClass("Data")) != type) ctx.error("CST type identity");
+                if (type.field("name").text() != "Data") ctx.error("CST name");
+                if (tag.field("name").fieldName() != "name") ctx.error("CST field name");
+                if (!tag.firstChild().named() || tag.field("arguments").firstChild().named()) ctx.error("CST named flag");
+                if (tag.firstChild().text() != "#") ctx.error("CST marker");
+                if (pack.arguments().at(0).text() != "1") ctx.error("CST pack size");
+                if (inc.arguments().at(0).text() != "\"cstdint\"") ctx.error("CST include literal");
+                if (!pack.nextSibling().extra()) ctx.error("CST comment");
+                if (tag.arguments().at(0).text() != "17") ctx.error("CST custom argument");
+                auto field = ctx.cst(ctx.findClass("Data")->fields.at(0));
+                if (field.type() != "field_declaration" || field.parent() != type.field("body"))
+                    ctx.error("field mismatch");
+                ctx.addInclude(tag, "vector");
+                ctx.addMember("Data", "int answer() const { return 17; }");
+            }
+        };""", self.annotation)
+        self.put("A.cova", "struct Other {};")
+        self.put("B.cova", """// 中文
+            #include("cstdint")
+            #if(1)
+            #Pack(1) /* stacked */ #Inspect(/* value */ 17)
+            struct Data { char x; int y; };
+            #endif()""")
+        self.put("main.cpp", """#include <B.hpp>
+            static_assert(sizeof(Data) == 5, "pack");
+            int main() { return Data{}.answer() != 17; }""")
+        self.generate("--allow-annotations", "--host-std", "11")
+        self.assertIn("#include <vector>", (self.out / "include/B.hpp").read_text())
+        self.build_run()
+
     def test_cova_processors_in_one_file_share_annotation_data(self):
         self.put("Helpers.hpp", "#pragma once\nstatic int scale(int x) { return 2 * x; }", self.annotation)
         self.put("Rules.cova", """#include(\"Helpers.hpp\")

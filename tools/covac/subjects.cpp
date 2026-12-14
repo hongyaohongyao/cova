@@ -98,7 +98,11 @@ struct SubjectMapper {
     string code;
     Unit &unit;
     std::map<size_t, vector<Node>> attached;
-    string range(size_t a, size_t b) const { return clean(View(code).substr(a, b - a)); }
+    View slice(size_t a, size_t b) const {
+        auto start = ctx.translated(a);
+        return View(code).substr(start, ctx.translated(b) - start);
+    }
+    string range(size_t a, size_t b) const { return clean(slice(a, b)); }
     string text(Syntax x) const { return x ? range(x.begin(), x.end()) : ""; }
     [[noreturn]] void fail(Syntax x, const string &msg) const { error(ctx.syntax.where(x.n), msg); }
     string argument(Syntax x) const {
@@ -194,9 +198,9 @@ struct SubjectMapper {
             t.is_partial = true;
             auto last = shape.chain.front().end();
             bool named = shape.id.kind() == Form::Identifier || shape.id.kind() == Form::FieldIdentifier;
-            t.spelling = named ? clean(string(View(code).substr(start, shape.id.begin() - start)) +
-                                       string(View(code).substr(shape.id.end(), last - shape.id.end())))
-                               : range(start, last);
+            t.spelling =
+                named ? clean(string(slice(start, shape.id.begin())) + string(slice(shape.id.end(), last)))
+                      : range(start, last);
             if (shape.fn || shape.chain.front().get("scope")) {
                 t.name.clear();
                 t.id = {};
@@ -416,17 +420,17 @@ struct SubjectMapper {
             def.nested_type = n.get("type").begin() - cursor;
         cursor = id.begin();
         for (auto cut : cuts) {
-            auto keep = View(code).substr(cursor, cut.find(Form::Equals).begin() - cursor);
+            auto keep = slice(cursor, cut.find(Form::Equals).begin());
             def.declarator += keep.substr(0, keep.find_last_not_of(" \t") + 1);
             cursor = cut.end();
         }
         fn.each([&](Syntax x) {
             if (x.kind() == Form::VirtualSpecifier) {
-                def.declarator += View(code).substr(cursor, x.begin() - cursor);
+                def.declarator += slice(cursor, x.begin());
                 cursor = x.end();
             }
         });
-        def.declarator += View(code).substr(cursor, fn.end() - cursor);
+        def.declarator += slice(cursor, fn.end());
         def.declarator = clean(def.declarator);
         def.initializer = text(init);
         if (!body)
@@ -522,9 +526,8 @@ struct SubjectMapper {
             fail(n, "visibility blocks require file or namespace scope");
         auto body = n.get("body");
         privateImports(body, f.ns);
-        const auto content = n.kind() == Form::AnnotationBlock
-                                 ? code.substr(body.begin() + 1, body.end() - body.begin() - 2)
-                                 : text(n);
+        const auto content =
+            n.kind() == Form::AnnotationBlock ? string(slice(body.begin() + 1, body.end() - 1)) : text(n);
         unit.implementation_preamble.push_back(namespace_block(f.ns, content));
     }
     void space(Syntax n, Frame &f, Decl &d) {
@@ -711,16 +714,69 @@ void materialize(SourceState &state) {
 
 constexpr Processor<SourceState> source_steps[] = {
     {"collect CST subjects", [](SourceState &s) { s.context.collect(s.context.syntax.root()); }},
-    {"bind annotations", [](SourceState &s) { expand(s.context); }},
+    {"bind annotations",
+     [](SourceState &s) {
+         expand(s.context, s.input == Input::business && s.project.deferred
+                               ? &s.project.syntax_snapshots.emplace_back()
+                               : nullptr);
+     }},
     {"map subjects", materialize},
     {"index declarations", [](SourceState &s) { s.project.index_types(s.first, s.input); }}};
 } // namespace
+void finish_syntax(Project &p, vector<vector<Patch>> &groups) {
+    auto builtins = std::move(groups.front());
+    groups.erase(groups.begin());
+    vector<vector<Patch>> edits(p.trees.size());
+    auto accept = [&](const Patch &patch) {
+        auto file = std::stoul(patch.owner);
+        edits.at(file).push_back(patch);
+    };
+    for (auto &patch : builtins)
+        accept(patch);
+    for (auto &group : groups)
+        std::erase_if(group, [&](const Patch &patch) {
+            if (string("HPAB").find(patch.kind) == string::npos)
+                return false;
+            accept(patch);
+            return true;
+        });
+    if (std::any_of(edits.begin(), edits.end(), [](auto &items) { return !items.empty(); })) {
+        p.decls.clear();
+        p.named.clear();
+        p.namespaces.clear();
+        p.sources.clear();
+        for (size_t i = 0; i < p.trees.size(); ++i) {
+            auto &c = *p.trees[i];
+            c.edits.clear();
+            for (auto &patch : edits[i]) {
+                auto offset = std::stoul(patch.owner.substr(patch.owner.find(':') + 1));
+                apply_patch(c, uint32_t(offset), patch);
+            }
+            for (auto tag : c.tags)
+                if (!c.directives.contains(ts_node_start_byte(tag)))
+                    c.replace(tag, "");
+            p.units[i] = Unit{p.units[i].rel, {}, {}};
+            Name ns;
+            string owner;
+            SourceState state{c,  p,    i, p.decls.size(), 0, c.syntax.source, c.syntax.file, Input::business,
+                              ns, owner};
+            materialize(state);
+            p.index_types(state.first, Input::business);
+        }
+        p.resolve_types();
+    }
+    p.trees.clear();
+    p.syntax_snapshots.clear();
+}
 void parse_source(Project &p, size_t unit, const string &source, const string &file, Input input, Name ns,
                   const string &owner) {
     // Parse generated members in class context, including access labels and constructors.
     const string prefix = owner.empty() ? "" : "struct CovaGenerated {\n";
     const string wrapped = owner.empty() ? "" : prefix + source + "\n};";
-    Context c(owner.empty() ? source : wrapped, file);
+    auto tree = std::make_shared<Context>(owner.empty() ? source : wrapped, file);
+    if (input == Input::business && p.deferred)
+        p.trees.push_back(tree);
+    auto &c = *tree;
     SourceState state{c, p, unit, p.decls.size(), prefix.size(), source, file, input, ns, owner};
     run_pipeline(state, source_steps);
 }

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "detail/dictionary.hpp"
+#include "detail/cst.hpp"
 #include "detail/ranges.hpp"
 
 namespace cova {
@@ -124,41 +125,6 @@ class CppPosition {
 
 // Source text is stored once per parsed file (including generated fragments).
 // Nodes refer to the stable source manager with non-owning pointers.
-struct SourceSpan {
-    std::size_t fileId = 0;
-    std::size_t begin = 0;
-    std::size_t end = 0;
-    SourceSpan() = default;
-    SourceSpan(std::size_t f, std::size_t b, std::size_t e) : fileId(f), begin(b), end(e) {}
-};
-
-struct SourceView {
-    const char* data = nullptr;
-    std::size_t size = 0;
-    std::string str() const { return size ? std::string(data, size) : std::string(); }
-    operator std::string() const { return str(); }
-};
-
-class SourceManager {
-    std::vector<std::string> buffers_;
-public:
-    std::size_t add(std::string code) {
-        buffers_.push_back(std::move(code));
-        return buffers_.size() - 1;
-    }
-    SourceView view(SourceSpan span) const {
-        if (span.fileId >= buffers_.size())
-            throw std::out_of_range("invalid Cova source file ID");
-        const std::string& buffer = buffers_[span.fileId];
-        if (span.begin > span.end || span.end > buffer.size())
-            throw std::out_of_range("invalid Cova source span");
-        SourceView result;
-        result.data = buffer.data() + span.begin;
-        result.size = span.end - span.begin;
-        return result;
-    }
-};
-
 // Preserve every occurrence, including repeated names, in source order.
 // Processors query these objects by const reference from the shared snapshot.
 struct Annotated {
@@ -330,6 +296,15 @@ template<bool StructTag> struct Record : Annotated {
 // kind distinguishes records from aliases. An alias has no independent
 // fields, methods or bases even if its target is another Cova class. Struct remains available to SDK clients.
 struct Snapshot {
+    std::vector<detail::SyntaxTree> syntax;
+    void loadSyntax(const std::string& path, std::size_t count) {
+        std::ifstream in;
+        in.exceptions(std::ios::failbit | std::ios::badbit);
+        in.open(path.c_str(), std::ios::binary);
+        syntax.resize(count);
+        for (auto& tree : syntax) tree.read(in);
+        if (in.peek() != EOF) throw std::runtime_error("unexpected CST data");
+    }
     std::shared_ptr<SourceManager> sources = std::make_shared<SourceManager>();
     std::vector<Class> types;
     std::vector<Function> functions;
@@ -373,16 +348,17 @@ struct Snapshot {
         : types(std::move(records)), functions(std::move(globals)) { linkTypes(); }
     // Copies must point into the new snapshot. Moving a vector with its
     // default allocator transfers ownership of the original storage.
-    Snapshot(const Snapshot& rhs) : sources(rhs.sources), types(rhs.types), functions(rhs.functions) { linkTypes(); }
+    Snapshot(const Snapshot& rhs) : syntax(rhs.syntax), sources(rhs.sources), types(rhs.types), functions(rhs.functions) { linkTypes(); }
     Snapshot& operator=(const Snapshot& rhs) {
         if (this != &rhs) *this = Snapshot(rhs);
         return *this;
     }
     Snapshot(Snapshot&& rhs) noexcept
-        : sources(std::move(rhs.sources)), types(std::move(rhs.types)),
+        : syntax(std::move(rhs.syntax)), sources(std::move(rhs.sources)), types(std::move(rhs.types)),
           functions(std::move(rhs.functions)) { linkTypes(); }
     Snapshot& operator=(Snapshot&& rhs) noexcept {
         if (this != &rhs) {
+            syntax = std::move(rhs.syntax);
             sources = std::move(rhs.sources);
             types = std::move(rhs.types);
             functions = std::move(rhs.functions);
@@ -407,6 +383,7 @@ private:
 };
 
 struct Emission {
+    // H/P: include/directive, B/A: wrap a CST subject before/after.
     char kind; // I: raw C++ insertion, M: member, D: declaration beside a type, U: new unit
     std::string target, code;
 };
@@ -415,7 +392,9 @@ class Context {
     std::string origin_;
     const Snapshot& snapshot_;
     std::vector<Emission> patches_;
-
+    static std::string key(CstNode tag) {
+        return std::to_string(tag.span().fileId) + ":" + std::to_string(tag.span().begin);
+    }
     struct HasAnnotation {
         std::string name;
         bool operator()(const Annotated& node) const { return node.has(name); }
@@ -427,6 +406,56 @@ class Context {
 public:
     Context(std::string origin, const Snapshot& project)
         : origin_(std::move(origin)), snapshot_(project) {}
+    // All processors see the original CST. Patches are applied only after dispatch.
+    CstNode root(std::size_t fileId) const {
+        return CstNode(&snapshot_.syntax.at(fileId), snapshot_.sources.get(), fileId, 1);
+    }
+    std::vector<CstNode> roots() const {
+        std::vector<CstNode> result;
+        for (std::size_t f = 0; f < snapshot_.syntax.size(); ++f) result.push_back(root(f));
+        return result;
+    }
+    std::vector<CstNode> annotations(const std::string& name = "") const {
+        std::vector<CstNode> result;
+        for (std::size_t f = 0; f < snapshot_.syntax.size(); ++f) {
+            const auto& tree = snapshot_.syntax[f];
+            for (auto i : tree.tags) {
+                CstNode tag(&tree, snapshot_.sources.get(), f, i);
+                if (name.empty() || tag.field("name").text() == name) result.push_back(tag);
+            }
+        }
+        return result;
+    }
+    CstNode cst(const Annotated& subject) const {
+        const auto span = subject.sourceSpan;
+        if (span.fileId >= snapshot_.syntax.size() || span.begin >= span.end) return {};
+        const auto& tree = snapshot_.syntax[span.fileId];
+        auto it = std::lower_bound(tree.nodes.begin(), tree.nodes.end(), span.begin,
+            [](const detail::CstRow& row, std::size_t pos) { return row.begin < pos; });
+        for (; it != tree.nodes.end() && it->begin == span.begin; ++it) {
+            if (it->parent && (it->flags & 1)) {
+                CstNode n(&tree, snapshot_.sources.get(), span.fileId, std::uint32_t(it - tree.nodes.begin()+1));
+                return n.subject() ? n.subject() : n;
+            }
+        }
+        return {};
+    }
+    void addInclude(CstNode tag, const std::string& path) {
+        if (path.empty() || path.find_first_of("\r\n<>\\\"") != std::string::npos || path.find('\0') != std::string::npos)
+            error(tag, "expected a nonempty literal include path using /");
+        auto line = "#include <" + path + ">";
+        patches_.push_back({'H', key(tag), line});
+    }
+    void directive(CstNode tag, std::string code) {
+        patches_.push_back({'P', key(tag), std::move(code)});
+    }
+    void wrap(CstNode tag, std::string before, std::string after) {
+        patches_.push_back({'B', key(tag), std::move(before)});
+        patches_.push_back({'A', key(tag), std::move(after)});
+    }
+    [[noreturn]] void error(CstNode tag, const std::string& message) const {
+        error("CST " + key(tag) + " " + message);
+    }
     Context(std::string, Snapshot&&) = delete;
     // Preserve the previous pointer form for native callers with a snapshot.
     Context(std::string origin, const Snapshot* project)
