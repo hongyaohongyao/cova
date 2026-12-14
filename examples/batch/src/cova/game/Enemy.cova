@@ -1,12 +1,12 @@
-#include <string>
+#include("string")
 
 namespace game {
 
-@Component("frame")
+#Component("frame")
 struct Enemy {
     int ticks = 0;
 
-    @Update(order = 20)
+    #Update(order = 20)
     void think(std::string& trace) {
         ++ticks;
         trace += " -> think";

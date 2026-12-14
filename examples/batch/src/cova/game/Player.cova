@@ -1,26 +1,26 @@
-#include <string>
+#include("string")
 
 namespace game {
 
-@Component("frame")
+#Component("frame")
 class Player {
 public:
     int ticks = 0;
 
-    @Update(order = 30)
+    #Update(order = 30)
     void integrate(std::string& trace) {
         ticks *= 3;
         trace += " -> integrate";
     }
 
-    @Update(order = 10)
+    #Update(order = 10)
     void sample(std::string& trace) {
         ++ticks;
         trace += "sample";
     }
 
-    @Update(order = 25)
-    @Ignore
+    #Update(order = 25)
+    #Ignore
     void preview(std::string& trace) {
         ticks = -1;
         trace += " -> preview";

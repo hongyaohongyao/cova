@@ -1,10 +1,10 @@
-#include <Physics.hpp>
+#include("Physics.hpp")
 
 namespace game {
 
 class Player {
 private:
-    @Getter("getHealth")
+    #Getter("getHealth")
     int health = 100;
     Enemy* rival = nullptr;
 

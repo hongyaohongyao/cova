@@ -51,10 +51,10 @@ cova_target_sources(client HOST_COVAC "{Path(covac).resolve().as_posix()}" HOST_
         put(ann / "Base.hpp", """#pragma once
 #include <annotation.hpp>
 struct Pass : cova::Processor {};""")
-        helpers = '#include <Base.hpp>\nstruct Helper { Helper() = delete; };'
+        helpers = '#include("Base.hpp")\nstruct Helper { Helper() = delete; };'
         rules_file = ann / "Rules.cova"
         put(rules_file, helpers)
-        put(app, "@Value(x = 7) struct Test {};")
+        put(app, "#Value(x = 7) struct Test {};")
         put(ann / "Offset.hpp", "constexpr int offset = 3;")
         proc = procs / "math" / "Generate.cpp"
         proc_text = """#include <Offset.hpp>
@@ -81,7 +81,7 @@ int main() { std::cout << answer() + extra(); }""")
         unchanged = (out / "include" / "Answer.hpp").stat().st_mtime_ns
         put(ann / "Offset.hpp", "constexpr int offset = 5;")
         check(17)
-        put(app, "@Value(x = 20) struct Test {};")
+        put(app, "#Value(x = 20) struct Test {};")
         check(30)
         put(proc, proc_text.replace("value + offset", "value - offset"))
         check(20)
@@ -147,7 +147,7 @@ constexpr long dialect = _MSVC_LANG;
 #else
 constexpr long dialect = __cplusplus;
 #endif""")
-        put(rules_file, """#include <Dialect.hpp>
+        put(rules_file, """#include("Dialect.hpp")
 struct Stamp : cova::Processor {
     void process(cova::Context& ctx) override {
         const int version = dialect >= 201703L ? 17 : dialect >= 201402L ? 14 : 11;

@@ -1,6 +1,6 @@
 # 用同一组注解生成两个 C++ 接口
 
-[Batch.cova](src/annotation/Batch.cova) 里的两个处理器都继承 `cova::Processor`，共享同一份只读项目快照。业务代码直接标记 `@Component`、`@Update` 和 `@Ignore`。每个标记都是一个 `cova::Annotation` 字典。下面省略第一个处理器的函数体。
+[Batch.cova](src/annotation/Batch.cova) 里的两个处理器都继承 `cova::Processor`，共享同一份只读项目快照。业务代码直接标记 `#Component`、`#Update` 和 `#Ignore`。每个标记都是一个 `cova::Annotation` 字典。下面省略第一个处理器的函数体。
 
 ```cpp
 #include <annotation.hpp>
@@ -30,14 +30,14 @@ struct GenerateCount : cova::Processor {
 };
 ```
 
-两个处理器都筛选标了 `@Component("frame")` 的类和结构体，选中带 `@Update` 的公开方法并排除 `@Ignore`。示例约定每个方法都接收一个 `std::string&`，用它记录执行顺序。
+两个处理器都筛选标了 `#Component("frame")` 的类和结构体，选中带 `#Update` 的公开方法并排除 `#Ignore`。示例约定每个方法都接收一个 `std::string&`，用它记录执行顺序。
 
 | 方法 | 注解 | 调用顺序 | 计数贡献 |
 |---|---|---|---|
-| `Player::sample` | `@Update(order = 10)` | 第 1 个 | 1 |
-| `Enemy::think` | `@Update(order = 20)` | 第 2 个 | 1 |
-| `Player::preview` | `@Update(order = 25) @Ignore` | 跳过 | 0 |
-| `Player::integrate` | `@Update(order = 30)` | 第 3 个 | 1 |
+| `Player::sample` | `#Update(order = 10)` | 第 1 个 | 1 |
+| `Enemy::think` | `#Update(order = 20)` | 第 2 个 | 1 |
+| `Player::preview` | `#Update(order = 25) #Ignore` | 跳过 | 0 |
+| `Player::integrate` | `#Update(order = 30)` | 第 3 个 | 1 |
 
 `GenerateUpdate` 用 `update->get<int>("order", 0)` 读取命名参数并按升序排列调用。省略 `order` 时使用 0。数值并列时，依次按类型全名和方法名排序。参数顺序固定按类型全名排列，所以调整调用顺序不会改变函数签名。`GenerateCount` 独立计算总数，直接生成返回 `3` 的函数。
 
@@ -64,4 +64,4 @@ cmake --build build-batch --target batch
 
 预期输出为 `sample -> think -> integrate | player=3 enemy=1 | count=3`。入口会检查顺序、两个对象的状态和方法总数，任意一项不符就返回非零值。
 
-可以临时去掉 `Player::preview` 上的 `@Ignore` 并重新构建。调用记录会多出 `preview`，总数也会变成 4。恢复标记后，原有检查应再次通过。
+可以临时去掉 `Player::preview` 上的 `#Ignore` 并重新构建。调用记录会多出 `preview`，总数也会变成 4。恢复标记后，原有检查应再次通过。

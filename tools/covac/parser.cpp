@@ -817,7 +817,7 @@ class Parser {
             }
             const bool visibility = at(i) == "@" && at(i + 1) == "private_scope" && at(i + 2) == "{";
             if (at(i) == "@" && one(at(i + 1), {"public", "private"}) && at(i + 2) == "{")
-                fail(i, "obsolete visibility block: write public code directly or use @private_scope");
+                fail(i, "obsolete visibility block: write public code directly or use #private_scope");
             const bool anonymous = at(i) == "namespace" && at(i + 1) == "{";
             if (visibility || anonymous) {
                 if (owner || input == Input::host)

@@ -1,8 +1,8 @@
-# Cova architecture (v0.8.5)
+# Cova architecture (v2.0.0-dev)
 
 [README](../README.md) · [简体中文](../README.zh-CN.md) · [日本語](../README.ja.md)
 
-Cova is an **experimental source-to-source front end**, not an alternate C++ code generator or compiler backend. Its responsibilities are limited to organizing declarations, interpreting `@` metadata, running host-side processors, and emitting native C++.
+Cova is an **experimental source-to-source front end**, not an alternate C++ code generator or compiler backend. Its responsibilities are limited to organizing declarations, interpreting `#` metadata, running host-side processors, and emitting native C++.
 
 ## Build targets
 
@@ -70,9 +70,7 @@ See [the subproject example](../examples/subproject/README.md) and [contribution
 - Nested classes and structs get forward declarations at their original access level. Keep nested definitions before by-value uses. Write methods in the class. Out-of-line member and free function definitions use the qualified source name. Namespaced definitions use trailing return types to keep class aliases visible. Function dependencies use the qualified name as an overload-set key. Class friendship does not require the complete friend type. Nested annotations are not yet a separate processor API.
 - Public variables and types share a dependency graph. A declaration's own name (for example `Mode` in `enum class Mode`) is not a prerequisite. Initializers and enum values can require constants from other units. For implementation definitions, covac orders direct references between variables within one translation unit, including file-local variables. This cannot guarantee dynamic initialization order between translation units or infer reads hidden behind calls. Use constexpr where possible.
 - Template declarations and definitions remain in headers. For an implementation-only nested type, define `struct Owner::State { ... };` at file scope in the same namespace after the owner. covac emits it before the out-of-line member functions. Declare it inside the owner if its access differs from the default.
-- Write public declarations and preprocessor directives directly. Use `@private_scope { ... }` for native implementation code after the unit header. Keep conditional groups balanced within each private block. Templates, inline bodies and class layouts must see their dependencies via public includes.
-- Ordinary declaration-level directives preserve order within the unit, including packing pragmas. Function-body directives stay in the body. The target preprocessor expands macros. Keep declarations syntactically complete across branches. covac does not interpret macro-generated C++ or resolve overloads by argument type.
+- The grammar inherits tree-sitter-cpp. The CST supplies source ranges and annotation arguments. Built-in processors lower includes and conditions. The existing C++ declaration splitter and dependency planner still process the lowered text. User processors read metadata on declarations. See [the grammar](../grammar/README.md).
+- Use annotation syntax in every Cova scope. Only the emitted C++ uses preprocessor directives.
 
-### Implementation preamble
-
-A file or namespace scope anonymous namespace is emitted as C++ in the current implementation file. A scoped @private_scope { ... } block emits its contents in the enclosing namespace without introducing another scope. Private directives, helpers and anonymous namespaces share an ordered stream after the unit header and before inferred implementation dependencies and emitted definitions. Helpers are native C++ and do not enter the public dependency graph or processor metadata. Include their dependencies explicitly. To give a helper internal linkage, use an anonymous namespace or static.
+A file or namespace scope anonymous namespace is emitted as C++ in the current implementation file. A scoped #private_scope { ... } block emits its contents in the enclosing namespace without introducing another scope. Private directives, helpers and anonymous namespaces share an ordered stream after the unit header and before inferred implementation dependencies and emitted definitions. Helpers are native C++ and do not enter the public dependency graph or processor metadata. Include their dependencies explicitly. To give a helper internal linkage, use an anonymous namespace or static.

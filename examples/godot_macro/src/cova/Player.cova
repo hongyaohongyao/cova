@@ -1,12 +1,12 @@
-#include <godot_cpp/classes/node.hpp>
+#include("godot_cpp/classes/node.hpp")
 
 namespace godot {
-    @GodotClass
+    #GodotClass
     class Player : public Node {
         int health = 100;
 
     public:
-        @Bind
+        #Bind
         int get_health() const { return health; }
     };
 }

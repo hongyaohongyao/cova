@@ -1,6 +1,6 @@
 # 字典注解示例
 
-[Player](src/cova/Player.cova) 直接使用 `@AutoUpdate` 和 `@Update`。每条注解记录为一个 `cova::Annotation` 字典，无需为各个名称声明 C++ 类型。处理器 [Updates](src/annotation/Updates.cova) 继承 `cova::Processor`，按 `order` 从小到大生成 `runUpdates()`，相同数值保持声明顺序。这里的 `order` 只影响生成的业务代码，与处理器调度无关。
+[Player](src/cova/Player.cova) 直接使用 `#AutoUpdate` 和 `#Update`。每条注解记录为一个 `cova::Annotation` 字典，无需为各个名称声明 C++ 类型。处理器 [Updates](src/annotation/Updates.cova) 继承 `cova::Processor`，按 `order` 从小到大生成 `runUpdates()`，相同数值保持声明顺序。这里的 `order` 只影响生成的业务代码，与处理器调度无关。
 
 ```cpp
 using Step = std::pair<int, std::string>;
@@ -46,12 +46,12 @@ cova_target_sources(my_app ALLOW_ANNOTATIONS HOST_STD 11)
 
 | 业务写法 | 处理器读取方式 |
 |---|---|
-| `@AutoUpdate` | `cls.has("AutoUpdate")` |
-| `@Update(order = 10)` | `method.annotation("Update").get<int>("order")` |
-| `@Update` | `method.annotation("Update").get<int>("order", 0)` 在参数缺失时返回 0 |
-| `@Update(10)` | `method.annotation("Update").get<int>(0)` |
-| `@Bind("tick") @Bind("step")` | 遍历 `method.annotations("Bind")`，逐个调用 `tag.get<std::string>(0)` |
-| `@game::Tag` | `method.find("game::Tag")`，未找到返回空指针 |
+| `#AutoUpdate` | `cls.has("AutoUpdate")` |
+| `#Update(order = 10)` | `method.annotation("Update").get<int>("order")` |
+| `#Update` | `method.annotation("Update").get<int>("order", 0)` 在参数缺失时返回 0 |
+| `#Update(10)` | `method.annotation("Update").get<int>(0)` |
+| `#Bind("tick") #Bind("step")` | 遍历 `method.annotations("Bind")`，逐个调用 `tag.get<std::string>(0)` |
+| `#game::Tag` | `method.find("game::Tag")`，未找到返回空指针 |
 
 `classes`、`fields`、`methods`、`functions` 均可传入注解名。节点的 `annotations()` 返回所有字典注解，每次出现都单独保留并按照源码排序。`find` 和 `annotation` 取首个匹配项。名称精确匹配，忽略最前面的 `::`，不做命名空间查找或 using 推导。注解名拼错可能无人处理，必要时在处理器中遍历并校验。
 

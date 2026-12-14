@@ -7,7 +7,7 @@ struct Point {
 struct Transform {
     Point position;
 
-    @Expose
+    #Expose
     Point shifted(const Point& delta, int steps = 1) const {
         Point result = position;
         result.x += delta.x * steps;
@@ -15,12 +15,12 @@ struct Transform {
         return result;
     }
 
-    @Expose
+    #Expose
     void setPosition(Point&& value) {
         position = static_cast<Point&&>(value);
     }
 
-    @Expose
+    #Expose
     bool matches(const int xy[2]) const & noexcept {
         return xy && position.x == xy[0] && position.y == xy[1];
     }

@@ -18,7 +18,7 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 | `src/cova/a/B.cova` | `include/a/B.hpp`, `include/a/B.fwd.hpp`, optional `src/a/B.cpp` | Include `<a/B.hpp>` for the complete public API |
 | Normal includes and namespace imports | Public headers | Also visible to callers |
 | Template bodies and header-defined inline functions | Headers | Their dependencies must be visible there |
-| `@private_scope { ... }` and anonymous namespace helpers | Current implementation | Supply native dependencies explicitly |
+| `#private_scope { ... }` and anonymous namespace helpers | Current implementation | Supply native dependencies explicitly |
 | `src/annotation/*.cova` | Native host processor | Executed during generation with explicit permission |
 | `src/cpp/` | Handwritten C++ | Compile with generated sources |
 
@@ -32,10 +32,10 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 | Cova 函数调用 | 自动引入所需声明 | 同名函数用命名空间限定 |
 | 类或结构体的指针、引用 | 自动选择前置声明或完整定义 | 通常无需手写前置声明 |
 | 同文件全局变量、常量 | 自动分析依赖并排序 | 直接引用，避免循环初始化 |
-| 跨文件全局变量、常量 | 按显式导入建立依赖，即使在同一命名空间也适用 | 写 `using config::limit;`，或手动 `#include <config.hpp>` 后使用 `config::limit` |
+| 跨文件全局变量、常量 | 按显式导入建立依赖，即使在同一命名空间也适用 | 写 `using config::limit;`，或手动 `#include("config.hpp")` 后使用 `config::limit` |
 | 标准库、第三方库 | 保留手写的头文件引用 | 显式 `#include` 对应的原生头文件 |
 | 普通命名空间作用域的 `using` | 写入公开头文件 | 公开接口需要该名称时使用 |
-| `@private_scope` 内的 `using` | 只写入当前实现文件 | 仅实现需要该名称时使用 |
+| `#private_scope` 内的 `using` | 只写入当前实现文件 | 仅实现需要该名称时使用 |
 | `using namespace config;` | 参与名称查找，不自动引入跨文件变量或常量 | 需要某个值时仍须单独导入或包含头文件 |
 | 模板实现 | 保留在头文件中 | 确保模板所需的声明在头文件中可见 |
 
@@ -47,13 +47,13 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 枚举项要按所属作用域使用，例如 `demo::Record::State::ready`。模板实例化时要能看到模板体和依赖。
 同一类的定义与成员实现放在一起，生成器不会隐式合并跨文件的类片段。
 
-## Names and macros · 名称与预处理
+## Names and annotations · 名称与注解
 
 Compare [Math](generated.md#math) and [View](generated.md#view). The two functions named `adjust` live in separate namespaces.
 Public `using scaled::adjust` makes `api::adjust(5)` return 10. The private import selects `plain::adjust` inside the implementation. Adding the anonymous helper's 3 gives `demo::read(5) == 9`.
 Named Cova imports can bring in the defining header before the import. Native library names still require a native include.
 
-普通命名空间中的 `using` 进入公开头。仅实现需要的导入和头文件放进 `@private_scope`。
+普通命名空间中的 `using` 进入公开头。仅实现需要的导入和头文件放进 `#private_scope`。
 私有块控制输出位置，内部链接仍需匿名命名空间或 `static`。不要在仅实现可见的块里定义公开模板需要的名称。
 依赖分析按声明和名称收集信息，并不完整求解 C++ 重载与遮蔽。
 
@@ -63,19 +63,36 @@ Use a named namespace-scope `using` to request a cross-file value dependency. Se
 Public `using demo::limit;` exports `api::limit`. The private import of `demo::base` is emitted only in View.cpp.
 For a namespace, use `using namespace config;` for name lookup only. A bare `using config;` cannot import a namespace. Same-unit values still participate in automatic dependency ordering. Type and function lookup is unchanged.
 
-迁移已有代码时，在使用方的命名空间中写 `using config::limit;`。仅 CPP 使用时放进 `@private_scope`。
+迁移已有代码时，在使用方的命名空间中写 `using config::limit;`。仅 CPP 使用时放进 `#private_scope`。
 同一命名空间分布在不同文件中也需要显式导入。使用全局命名空间的值可写 `using ::limit;`。
 `using namespace config;`、单独写 `config::limit` 或使用同名局部变量，都不会让生成器自动引入外部变量的定义。
-也可以手写 `#include "config.hpp"` 并直接使用 `config::limit`，无需再写 `using`。仅 CPP 使用时将 include 放在 `@private_scope` 中。该规则控制生成的依赖。若原生头已间接提供声明，C++ 编译器仍可正常解析它。
+也可以手写 `#include("config.hpp")` 并直接使用 `config::limit`，无需再写 `using`。仅 CPP 使用时将 include 放在 `#private_scope` 中。该规则控制生成的依赖。若原生头已间接提供声明，C++ 编译器仍可正常解析它。
 
-In Counter, the whole `#ifndef STEP` through `#endif` belongs to one private block.
-The caller fails compilation if the macro leaks. Keep conditional groups balanced within their scope.
-Keep public macros before the declarations that need them. An include needed by an inline method belongs in the header.
-`@private_scope` is built in and does not require annotation execution.
+### Cova 2
+
+`.cova` files use annotations exclusively. Native preprocessor directives are rejected in all scopes, including processor sources. Use one declarator per declaration. Use constants, inline functions or a processor instead of defining a textual macro. Ordinary C++ headers and generated files retain native syntax.
+
+```cpp
+#include("cstdint")
+#private_scope {
+    #include("algorithm")
+    constexpr int step = 2;
+}
+#if(defined(FAST))
+#Pack(1)
+struct Data { char tag; std::uint32_t id; };
+#else()
+struct Data { std::uint32_t id; };
+#endif()
+```
+
+普通作用域的 `#include("path")` 由内置 Processor 生成公开头引用，私有作用域的引用进入实现文件。路径使用正斜杠。条件注解还有 `#ifdef(NAME)`、`#ifndef(NAME)`、`#elif(expr)`。分支必须在同一作用域闭合，条件由目标 C++ 预处理器求值。不要在 Cova 中写原生宏定义或预处理指令。自定义注解使用 `#Name` 或 `#ns::Name(key = value)`，由 Processor 读取。原生库的宏调用与普通函数调用在语法上可能完全相同，编译器不会读取外部头文件来区分它们。
+
+`#private_scope` is built in and does not require annotation execution.
 
 ## Processors · 注解
 
-[Dictionary](../examples/dictionary/src/annotation/Updates.cova) reads `@Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
+[Dictionary](../examples/dictionary/src/annotation/Updates.cova) reads `#Update(order = ...)` and generates a method. The sample starts at 0, adds 3 and doubles to 6. [Batch](../examples/batch) orders work across classes. [Type references](../examples/type_ref), [aliases](../examples/alias_annotation) and [inheritance](../examples/inheritance) exercise the SDK on related declarations.
 
 [Godot](../examples/godot_macro) shows two distinct insertion points. `ctx.insertCpp` inserts the GDCLASS macro immediately inside the class. `ctx.addMember` adds a method that goes through declaration and implementation generation.
 The native entry registers the class at scene initialization. The script checks the result through ClassDB.

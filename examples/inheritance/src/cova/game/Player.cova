@@ -2,9 +2,9 @@ namespace game {
 
 using engine::Entity;
 
-@CountBaseProperties
+#CountBaseProperties
 class Player : public Entity {
-    @Property
+    #Property
     int level = 1;
 };
 

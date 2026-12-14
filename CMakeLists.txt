@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Cova VERSION 0.8.5 LANGUAGES CXX)
+project(Cova VERSION 2.0.0 LANGUAGES CXX)
 
 # Cova can be checked out as a Git submodule and built with add_subdirectory().
 # In a native build, the compiler is a regular target of the consumer build.
@@ -47,11 +47,20 @@ if(CMAKE_CROSSCOMPILING AND NOT COVA_TOOL_ONLY)
     set_target_properties(covac PROPERTIES IMPORTED_LOCATION "${_cova_host_binary}")
     add_dependencies(covac cova_build_host_tool)
 else()
-    add_executable(covac tools/covac/main.cpp tools/covac/lexer.cpp tools/covac/parser.cpp tools/covac/annotation.cpp
+    enable_language(C)
+    add_library(cova_syntax STATIC
+        third_party/tree-sitter/src/lib.c grammar/src/parser.c grammar/src/scanner.c)
+    target_include_directories(cova_syntax PRIVATE third_party/tree-sitter/src grammar/src
+        PUBLIC third_party/tree-sitter/include)
+    target_compile_features(cova_syntax PRIVATE c_std_11)
+    if(MSVC)
+        target_compile_options(cova_syntax PRIVATE /bigobj /utf-8)
+    endif()
+    add_executable(covac tools/covac/frontend.cpp tools/covac/main.cpp tools/covac/lexer.cpp tools/covac/parser.cpp tools/covac/annotation.cpp
                          tools/covac/runner.cpp tools/covac/resolution.cpp tools/covac/generator.cpp)
     target_compile_features(covac PRIVATE cxx_std_20)
     set_target_properties(covac PROPERTIES CXX_EXTENSIONS OFF)
-    target_link_libraries(covac PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(covac PRIVATE cova_syntax ${CMAKE_DL_LIBS})
     if(MSVC)
         target_compile_options(covac PRIVATE /W4 /utf-8 /permissive-)
     else()
@@ -86,8 +95,20 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
             add_test(NAME type_ref_demo COMMAND type_ref_demo)
             add_test(NAME alias_annotation_demo COMMAND alias_annotation_demo)
             if(NOT CMAKE_CROSSCOMPILING)
+                set(sdk_fixture "${CMAKE_CURRENT_BINARY_DIR}/sdk_fixture")
+                add_custom_command(OUTPUT "${sdk_fixture}/out/src/Batch.cpp" "${sdk_fixture}/out/src/Getter.cpp"
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "${sdk_fixture}/input"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/annotation/Getter.cova"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/examples/batch/src/annotation/Batch.cova"
+                        "${sdk_fixture}/input"
+                    COMMAND covac transpile "${sdk_fixture}/input" -o "${sdk_fixture}/out"
+                    DEPENDS covac src/annotation/Getter.cova examples/batch/src/annotation/Batch.cova
+                    VERBATIM)
                 function(cova_sdk_test name standard)
-                    add_executable(${name} tests/native_sdk.cpp)
+                    add_executable(${name} tests/native_sdk.cpp
+                        "${sdk_fixture}/out/src/Batch.cpp" "${sdk_fixture}/out/src/Getter.cpp")
+                    target_include_directories(${name} PRIVATE "${sdk_fixture}/out/include")
                     target_link_libraries(${name} PRIVATE cova::sdk)
                     set_target_properties(${name} PROPERTIES CXX_STANDARD ${standard}
                         CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)

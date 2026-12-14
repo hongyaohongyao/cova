@@ -1,4 +1,4 @@
-@private_scope {
+#private_scope {
     namespace demo {
         using plain::adjust;
         using demo::base;

@@ -73,7 +73,7 @@ string source_text(const fs::path& path) {
 } // namespace
 
 void usage() {
-    std::cout << R"(Cova 0.8.5 - C++ source generator
+    std::cout << R"(Cova 2.0.0-dev - C++ source generator
 Usage: covac transpile <project, src, or src/cova> -o <output-directory> [options]
   Project layout: src/cpp (native), src/cova (business), src/annotation (host).
   src/annotation/**/*.cova: processors and C++ helpers.
@@ -100,7 +100,7 @@ int start(int argc, char** argv) {
         return argc < 2 ? 2 : 0;
     }
     if (string(argv[1]) == "--version") {
-        std::cout << "covac 0.8.5 / lexer: " << lexer_backend() << '\n';
+        std::cout << "covac 2.0.0-dev / lexer: " << lexer_backend() << '\n';
         return 0;
     }
     if (string(argv[1]) != "transpile" || argc < 5) {
@@ -178,7 +178,8 @@ int start(int argc, char** argv) {
         opt.annotation_includes.insert(opt.annotation_includes.begin(), annotations);
         for (const auto& path : host_files(annotations, annotation_list, opt)) {
             host.units.emplace_back();
-            parse(host, host.units.size() - 1, source_text(path), path.generic_string(), Input::host);
+            const auto text = source_text(path);
+            parse_source(host, host.units.size()-1, text, path.generic_string(), Input::host);
         }
     }
     for (const auto& path : paths) {
@@ -187,7 +188,8 @@ int start(int argc, char** argv) {
             rel.find_first_of("\n\r<>\"\\") != string::npos)
             error(rel, "invalid or reserved Cova include path");
         p.units.push_back({rel, {}, {}});
-        parse(p, p.units.size() - 1, source_text(path), path.generic_string());
+        const auto text = source_text(path);
+        parse_source(p, p.units.size()-1, text, path.generic_string(), Input::business);
     }
     p.resolve_types();
     annotate(p, host, opt);

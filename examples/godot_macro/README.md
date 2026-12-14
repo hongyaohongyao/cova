@@ -1,6 +1,6 @@
 # Godot · 从注解到脚本调用
 
-[Player.cova](src/cova/Player.cova) uses two project-defined tags. [GodotClass.cova](src/annotation/GodotClass.cova) inserts GDCLASS at the beginning of the class and generates bindings for methods marked `@Bind`. This minimal processor assumes unambiguous zero-argument methods.
+[Player.cova](src/cova/Player.cova) uses two project-defined tags. [GodotClass.cova](src/annotation/GodotClass.cova) inserts GDCLASS at the beginning of the class and generates bindings for methods marked `#Bind`. This minimal processor assumes unambiguous zero-argument methods.
 See the generated [type](reference/include/detail/godot/Player.hpp) and [implementation](reference/src/Player.cpp).
 
 [entry.cpp](src/cpp/entry.cpp) registers Player during scene initialization. [check.gd](check.gd) instantiates the class via ClassDB, calls get_health and checks for 100.

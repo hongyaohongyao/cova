@@ -1,7 +1,5 @@
-// This executable is built directly by the host C++ compiler. Its inputs
-// include the same definitions used by covac, with no preprocessing by covac.
-#include "../src/annotation/Getter.cova"
-#include "../examples/batch/src/annotation/Batch.cova"
+#include <Getter.hpp>
+#include <Batch.hpp>
 #include <iterator>
 #include <stdexcept>
 #include <type_traits>

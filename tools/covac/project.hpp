@@ -149,6 +149,7 @@ inline string parent_scope(const string& ns) {
 string read_file(const fs::path&);
 void parse(Project&, size_t unit, const string& code, const string& display,
            Input input = Input::business, string ns = {}, const string& owner = "");
+void parse_source(Project&, size_t, const string&, const string&, Input, string ns = {}, const string& owner = "");
 void annotate(Project&, const Project& host, const Options&);
 void generate(const Project&, const Options&);
 } // namespace covac

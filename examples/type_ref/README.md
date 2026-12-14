@@ -1,6 +1,6 @@
 # 根据字段类型生成转发方法
 
-[Player.cova](src/cova/game/Player.cova) 在私有字段 `pose` 上标记 `@Forward`。[处理器](src/annotation/Forward.cova) 通过 `field.type.declaration` 找到另一个文件里的 [geometry::Transform](src/cova/geometry/Transform.cova)，读取其中带 `@Expose` 的方法，给 `game::Player` 生成公开接口。
+[Player.cova](src/cova/game/Player.cova) 在私有字段 `pose` 上标记 `#Forward`。[处理器](src/annotation/Forward.cova) 通过 `field.type.declaration` 找到另一个文件里的 [geometry::Transform](src/cova/geometry/Transform.cova)，读取其中带 `#Expose` 的方法，给 `game::Player` 生成公开接口。
 
 ```cpp
 Point shifted(const Point& delta, int steps = 1) const {

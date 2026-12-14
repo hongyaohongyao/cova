@@ -1,9 +1,9 @@
-#include <annotation.hpp>
-#include <algorithm>
-#include <map>
-#include <string>
-#include <tuple>
-#include <vector>
+#include("annotation.hpp")
+#include("algorithm")
+#include("map")
+#include("string")
+#include("tuple")
+#include("vector")
 
 struct GenerateUpdate : cova::Processor {
     void process(cova::Context& ctx) override {
@@ -32,7 +32,7 @@ struct GenerateUpdate : cova::Processor {
 
         // Break ties by fully qualified class name, then method name.
         std::sort(calls.begin(), calls.end());
-        std::string code = "#include <string>\nnamespace game {\n"
+        std::string code = "#include(\"string\")\nnamespace game {\n"
                            "void batchUpdate(" + params + ") {\n";
         for (const auto& call : calls)
             code += "    " + objects.at(std::get<1>(call)) + "." + std::get<2>(call) + "(trace);\n";

@@ -28,8 +28,8 @@ class DerivedCases:
             };
         }""", self.annotation)
         self.put("Data.cova", """namespace data {
-            @game::rules::Weight(value = 2) class A {};
-            @::game::rules::Weight(value = 5) struct B {};
+            #game::rules::Weight(value = 2) class A {};
+            #::game::rules::Weight(value = 5) struct B {};
         }""")
         self.put("main.cpp", """#include <Data.hpp>
             #include <game/Total.hpp>
@@ -67,7 +67,7 @@ class DerivedCases:
                     }
                 };
             }""".replace("NAME", ns), self.annotation)
-        self.put("Data.cova", "@tags::Visible struct Data {};")
+        self.put("Data.cova", "#tags::Visible struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { Data d; return !d.ui || !d.game; }")
         self.generate("--allow-annotations")
         self.build_run()
@@ -86,7 +86,7 @@ class DerivedCases:
                 }
             };
         }""", self.annotation)
-        self.put("Data.cova", "@Priority(3) @rules::Priority(11) struct Data {};")
+        self.put("Data.cova", "#Priority(3) #rules::Priority(11) struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.priority != 11; }")
         self.generate("--allow-annotations")
         self.build_run()
@@ -106,7 +106,7 @@ class DerivedCases:
             struct Triple final : ScaleProcessor {
                 int multiplier() const override { return 3; }
             };""", self.annotation)
-        self.put("Data.cova", '@Quantity(14, unit = "items") struct Data {};')
+        self.put("Data.cova", '#Quantity(14, unit = "items") struct Data {};')
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.result != 42; }")
         self.generate("--allow-annotations")
         self.build_run()
@@ -141,7 +141,7 @@ class DerivedCases:
                 }
             }
         };""", self.annotation)
-        self.put("Data.cova", "@Helper(number = 8) struct Data {};")
+        self.put("Data.cova", "#Helper(number = 8) struct Data {};")
         self.put("main.cpp", "#include <Data.hpp>\nint main() { return Data{}.result != 8; }")
         self.generate("--allow-annotations")
         self.build_run()
@@ -159,7 +159,7 @@ class DerivedCases:
                         Accessor::generate(f, ctx, args.get<std::string>(0));
             }
         };""", self.annotation)
-        self.put("Data.cova", 'class Data { @Read("read") @Read("alias") int value = 23; };')
+        self.put("Data.cova", 'class Data { #Read("read") #Read("alias") int value = 23; };')
         self.put("main.cpp", """#include <Data.hpp>
             int main() { Data d; return d.read() != 23 || d.alias() != 23; }""")
         self.generate("--allow-annotations")
@@ -184,9 +184,9 @@ class DerivedCases:
         self.put("Types.cova", """namespace game::ui { struct Entity {}; }
             namespace ui { struct Entity {}; }
             namespace engine {
-                @Serializable struct Entity {
-                    @Property int health = 100;
-                    @Bind void tick() {}
+                #Serializable struct Entity {
+                    #Property int health = 100;
+                    #Bind void tick() {}
                 };
             }""")
         self.put("Inspect.cova", """struct Inspect : cova::Processor {
@@ -283,7 +283,7 @@ class DerivedCases:
     def test_base_lookup_does_not_capture_outer_native_homonym(self):
         self.put("Native.hpp", "#pragma once\nnamespace ext { struct Entity {}; }")
         self.put("Root.cova", "struct Entity {};")
-        self.put("Child.cova", """#include <Native.hpp>
+        self.put("Child.cova", """#include(\"Native.hpp\")
             namespace game {
                 using ext::Entity;
                 struct Child : public Entity {};
@@ -322,18 +322,18 @@ class DerivedCases:
                 Actor* target = nullptr;
                 explicit Agent(Actor* ptr = nullptr) : target(ptr) {}
                 ~Agent() {}
-                @Bind virtual const Actor& select(const Actor& candidate) const override final {
+                #Bind virtual const Actor& select(const Actor& candidate) const override final {
                     return candidate;
                 }
                 static Entity* peek(Entity* value) { return value; }
             };
-            @Bind auto choose(::engine::Entity& obj, unsigned long count = 0UL) -> ::engine::Entity& {
+            #Bind auto choose(::engine::Entity& obj, unsigned long count = 0UL) -> ::engine::Entity& {
                 return obj;
             }
         }""")
         self.put("Entity.cova", """namespace engine {
-            @Serializable struct Entity {
-                @Property int id = 11;
+            #Serializable struct Entity {
+                #Property int id = 11;
                 virtual const Entity& select(const Entity& candidate) const { return candidate; }
             };
         }
@@ -411,7 +411,7 @@ class DerivedCases:
 
     def test_type_ref_parameters_and_qualifiers(self):
         self.put("Token.cova", "namespace data { struct Token {}; }")
-        self.put("Box.cova", """#include <utility>
+        self.put("Box.cova", """#include(\"utility\")
             struct Box {
                 const volatile data::Token** pair = nullptr;
                 data::Token* const fixed = nullptr;
@@ -644,7 +644,7 @@ class DerivedCases:
             using ReadOnly = View;
             struct Slots {
                 unsigned : 0;
-                @Slot int (*callback)(int) = nullptr;
+                #Slot int (*callback)(int) = nullptr;
                 int (Item::*read)(int) const = &Item::get;
                 int Item::*field = &Item::n;
                 int (*page)[4] = nullptr;
@@ -772,6 +772,18 @@ class DerivedCases:
             };
             int counter = 1, other = 2;
         """)
+        self.generate(error="one entity")
+        self.put("Data.cova", """
+            struct Data {
+                int x; int y;
+                int a = 1; int b = 2;
+                int c{1}; int d{2};
+                int (*f)(int); int (*g)(int);
+                bool u = 1 < 2; bool v = true;
+                int *ptr = nullptr; int value = 3; int array[2] = {4,5};
+            };
+            int counter = 1; int other = 2;
+        """)
         self.put("main.cpp", """#include <Data.hpp>
             int main() {
                 Data d{};
@@ -784,7 +796,7 @@ class DerivedCases:
         self.generate(error="nested declarator")
 
     def test_type_ref_written_qualifiers_on_typedef_uses(self):
-        self.put("Data.cova", """#include <vector>
+        self.put("Data.cova", """#include(\"vector\")
             namespace engine { struct Data {}; }
             typedef engine::Data Alias;
             using Other = Alias;

@@ -5,13 +5,13 @@ An annotation belongs to the *alias declaration*, not its target type:
 ```cpp
 struct Player { int health = 100; };
 
-@Serializable(version = 1)
+#Serializable(version = 1)
 using Character = Player;
 
-@Callback
+#Callback
 using AttackFn = void (*)(Player&, int);
 
-@Serializable(version = 2)
+#Serializable(version = 2)
 typedef Player Actor;
 ```
 

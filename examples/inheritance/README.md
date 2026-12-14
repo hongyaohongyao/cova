@@ -11,7 +11,7 @@ for (const auto& base : cls.bases) {
 }
 ```
 
-本例仅统计可解析的直接基类中标记了 `@Property` 的字段。遇到外部 C++ 基类等未解析的类型时，`base.declaration` 为 `nullptr`，示例跳过该项。处理器生成的 `game::Player::basePropertyCount()` 返回 `2`，计入 `Entity::id` 和 `Entity::health`，排除未标记的 `cachedValue` 和派生类自己的 `level`。
+本例仅统计可解析的直接基类中标记了 `#Property` 的字段。遇到外部 C++ 基类等未解析的类型时，`base.declaration` 为 `nullptr`，示例跳过该项。处理器生成的 `game::Player::basePropertyCount()` 返回 `2`，计入 `Entity::id` 和 `Entity::health`，排除未标记的 `cachedValue` 和派生类自己的 `level`。
 
 ## 运行
 

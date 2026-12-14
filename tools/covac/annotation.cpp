@@ -60,7 +60,7 @@ void merge_processor_outputs(Project& p, const Options& opt, const vector<vector
                 if (!units.insert(name).second)
                     error(origin, "duplicate unit '" + name + "'; choose a unique output path");
                 p.units.push_back({name, {}, {}});
-                parse(p, p.units.size() - 1, patch.code, origin + " [" + name + ".cova]", Input::generated);
+                parse_source(p, p.units.size() - 1, patch.code, origin + " [" + name + ".cova]", Input::generated);
                 if (!bundle.empty()) p.bundles[bundle].push_back(name);
             } else {
                 const auto it = p.named.find(patch.owner);
@@ -74,9 +74,9 @@ void merge_processor_outputs(Project& p, const Options& opt, const vector<vector
                 auto& type = p.decls[it->second];
                 // Copy the namespace before parse() can append to p.decls.
                 if (patch.kind == 'M')
-                    parse(p, type.unit, patch.code, origin, Input::generated, {}, patch.owner);
+                    parse_source(p, type.unit, patch.code, origin, Input::generated, {}, patch.owner);
                 else
-                    parse(p, type.unit, patch.code, origin, Input::generated, type.ns);
+                    parse_source(p, type.unit, patch.code, origin, Input::generated, type.ns);
             }
         }
     }
@@ -93,6 +93,21 @@ void annotate(Project& p, const Project& host, const Options& opt) {
               "host definitions execute native code; use --allow-annotations for trusted projects");
     if (!host.decls.empty()) p.registry = register_host(host, opt, host_includes);
 
+    // Built-in layout processor. Keep both pragmas attached to the same
+    // definition even when the dependency planner reorders declarations.
+    auto pack=[](auto&& self, Decl& d)->void {
+        std::erase_if(d.attrs,[&](const Attribute& a) {
+            if (a.name!="Pack") return false;
+            const std::set<string> sizes{"1","2","4","8","16"};
+            if (!record(d.kind) || !sizes.contains(a.args))
+                error(a.origin,"#Pack requires a record and a power of two from 1 to 16");
+            d.inserts.before.push_back("#pragma pack(push, "+a.args+")");
+            d.inserts.after.push_back("#pragma pack(pop)");
+            return true;
+        });
+        for(auto& m:d.members) self(self,m);
+    };
+    for(auto& d:p.decls) pack(pack,d);
     // Assign stable source handles and validate each annotated declaration.
     bool has_annotations = false;
     Targets targets(1); // Reserve zero for SDK objects with no source declaration.

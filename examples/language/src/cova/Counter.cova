@@ -1,8 +1,6 @@
-@private_scope {
-    #include <algorithm>
-    #ifndef STEP
-    #define STEP 2
-    #endif
+#private_scope {
+    #include("algorithm")
+    constexpr int STEP = 2;
 }
 
 namespace demo {

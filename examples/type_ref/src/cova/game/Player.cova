@@ -2,7 +2,7 @@ namespace game {
 using geometry::Point;
 
 class Player {
-    @Forward
+    #Forward
     geometry::Transform pose;
 };
 }
