@@ -59,7 +59,8 @@ class Context {
     vector<Attachment> subjects;
     vector<Node> tags;
     bool conditional_snapshot = false;
-    std::set<size_t> public_includes, directives, closes, branches;
+    std::set<size_t> public_includes, directives, branches;
+    std::map<size_t, string> closes;
     // Actions run when the corresponding declaration has been materialized.
     std::map<size_t, vector<std::function<void(Decl &)>>> actions;
     vector<Edit> edits;

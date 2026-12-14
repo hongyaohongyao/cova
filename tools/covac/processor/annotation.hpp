@@ -452,7 +452,15 @@ public:
         patches_.push_back({'H', key(tag), line});
     }
     void directive(CstNode tag, std::string code, bool last = false) {
-        patches_.push_back({last ? 'E' : 'P', key(tag), std::move(code)});
+        patches_.push_back({'P', key(tag), std::move(code)});
+        if (tag.parent().type() == "annotation_block")
+            patches_.push_back({'E', key(tag), last ? "#endif" : ""});
+    }
+    void directiveBlock(CstNode tag, std::string opening, std::string closing) {
+        if (tag.parent().type() != "annotation_block")
+            error(tag, "expected a directive block");
+        patches_.push_back({'P', key(tag), std::move(opening)});
+        patches_.push_back({'E', key(tag), std::move(closing)});
     }
     void wrap(CstNode tag, std::string before, std::string after) {
         patches_.push_back({'B', key(tag), std::move(before)});

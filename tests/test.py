@@ -2054,6 +2054,60 @@ struct Verify : cova::Processor<Verify> {
         self.generate()
         self.build_run()
 
+    def test_object_macros(self):
+        self.put("Cfg.cova", """
+            #define(FLAG) {
+                #ifdef(FLAG) {
+                    #define(API, 0x0600) {
+                        struct A { int version() { return API; } };
+                    }
+                    #define(API, 2) {
+                        struct B { int version() { return API; } };
+                    }
+                }
+            }
+            #private_scope {
+                #define(LABEL, "data") { constexpr int saved = LABEL[0]; }
+            }
+            int read_value() {
+                #define(LOCAL, saved) { return LOCAL; }
+            }
+        """)
+        self.put("main.cpp", """#include <Cfg.hpp>
+            #if defined(FLAG) || defined(API) || defined(LOCAL) || defined(LABEL)
+            #error leaked
+            #endif
+            int main(){return read_value()!='d' || A{}.version()!=0x600 || B{}.version()!=2;}""")
+        self.generate()
+        self.assertNotIn("LABEL", (self.out / "include/Cfg.hpp").read_text())
+        for path in ("include/Cfg.hpp", "src/Cfg.cpp"):
+            text = (self.out / path).read_text()
+            self.assertEqual(text.count("#undef API"), 2)
+            self.assertLess(text.index("#undef API"), text.index("#define API 2"))
+        self.build_run()
+
+    def test_object_macro_rejection(self):
+        for bad in ("#define() {}", "#define(F(x), x) {}", "#define(X, 1+1) {}", "#define(X, 1, 2) {}",
+                    "#undef(X, 1)", "#undef(123)", "#define(X)", "#undef(X) {}"):
+            with self.subTest(bad=bad):
+                self.put("Bad.cova", bad)
+                self.generate(error="expected|invalid cova syntax")
+
+    def test_object_macro_host(self):
+        self.put("Inspect.cpp", """struct Inspect : cova::Processor<Inspect> {
+            void process(cova::Context& c) override {
+                if (c.annotations("define").size()!=1) c.error("missing macro");
+            }
+        };""", self.annotation)
+        self.put("Cfg.cova", """#private_scope {
+            #undef(LOCAL)
+            #define(LOCAL, 17) { constexpr int saved = LOCAL; }
+        }
+        int read_value() { return saved; }""")
+        self.put("main.cpp", "#include <Cfg.hpp>\nint main(){return read_value()!=17;}")
+        self.generate("--allow-annotations")
+        self.build_run()
+
     def test_nested_branch_blocks(self):
         self.put("N.cova", """namespace n {
 #if(1) {

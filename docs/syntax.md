@@ -92,6 +92,30 @@ struct Data { std::uint32_t id; };
 
 `#private_scope` is built in and does not require annotation execution.
 
+### Scoped object macros · 块级对象宏
+
+```cpp
+#define(API_VERSION, 2) {
+    struct Api {
+        int version() { return API_VERSION; }
+    };
+}
+#private_scope {
+    #ifndef(NOMINMAX) {
+        #define(NOMINMAX) {
+            #include("windows.h")
+        }
+    } #else {
+        #include("windows.h")
+    }
+    #undef(near)
+}
+```
+
+`#define(NAME) { ... }` 定义无值宏。`#define(NAME, value) { ... }` 接受单个标识符、数值、字符、普通字符串或布尔字面量。函数宏、表达式和无块的定义会报错。
+
+Processor 在块前生成 `#define`，块后生成对应的 `#undef`。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留宏边界。私有块只写入实现文件。退出时不恢复同名宏的旧值，外部可能已定义时请用 `#ifndef` 保护。单独的 `#undef(NAME)` 用于清理外部头引入的宏。
+
 ## Processors · 注解
 
 在 `src/annotation` 下新建原生 C++ 文件，例如 `Inspect.cpp`。使用 `#include <annotation.hpp>`，直接继承 `cova::Processor<Inspect>`。类定义会触发静态注册，无需额外宏或实例。可以在同一个文件中定义多个处理器。普通辅助类无需继承任何接口。需要共享抽象基类时，可写 `template<class T> struct Pass : cova::Processor<T> {};`，然后让具体类继承 `Pass<自己的类名>`。共享声明请放在 C++ 头文件中。旧的 `.cova` 处理器输入会报错。

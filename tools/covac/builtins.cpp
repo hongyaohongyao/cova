@@ -60,17 +60,24 @@ void apply_patch(Context &c, uint32_t begin, const Patch &patch) {
         });
         return;
     }
+    if (patch.kind == 'E') {
+        auto block = ts_node_parent(tag);
+        if (ts_node_symbol(block) != symbol("annotation_block") || !c.directives.contains(begin))
+            error(c.syntax.where(tag), "unmatched directive close");
+        auto body = field(block, "body");
+        c.replace(ts_node_child(body, ts_node_child_count(body) - 1), "\n" + patch.code + "\n");
+        if (!patch.code.empty()) c.closes.emplace(begin, patch.code);
+        return;
+    }
     if (!c.directives.insert(begin).second)
         error(c.syntax.where(tag), "duplicate directive");
     if (patch.kind == 'H')
         c.public_includes.insert(begin);
     auto block = ts_node_parent(tag);
-    if ((patch.kind == 'P' || patch.kind == 'E') && ts_node_symbol(block) == symbol("annotation_block")) {
+    if (patch.kind == 'P' && ts_node_symbol(block) == symbol("annotation_block")) {
         auto body = field(block, "body");
         c.replace(tag, "\n" + patch.code + "\n");
         c.replace(ts_node_child(body, 0), "");
-        c.replace(ts_node_child(body, ts_node_child_count(body) - 1), patch.kind == 'E' ? "\n#endif\n" : "\n");
-        if (patch.kind == 'E') c.closes.insert(begin);
     } else {
         c.replace(tag, patch.code);
     }
@@ -103,6 +110,8 @@ void expand(Context &c, string *snapshot) {
             c.branches.insert(ts_node_start_byte(tag));
             if (snapshot) c.conditional_snapshot = true;
         }
+        if (cova::detail::ObjectMacroProcessor::supports(name))
+            c.branches.insert(ts_node_start_byte(tag));
         if (!cova::detail::syntaxAnnotation(name)) {
             if (found == subjects.end())
                 error(c.syntax.where(tag), "annotation needs a subject");

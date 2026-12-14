@@ -643,7 +643,7 @@ struct SubjectMapper {
                         end.ns = ns;
                         end.access = frame.access;
                         end.kind = Kind::Directive;
-                        end.header = "#endif";
+                        end.header = ctx.closes.at(tag.begin());
                         end.replay_directive = true;
                         (owner ? owner->members : p.decls).push_back(std::move(end));
                     }

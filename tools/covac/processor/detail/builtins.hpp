@@ -42,12 +42,43 @@ struct PackProcessor final : Processor<PackProcessor> {
         }
     }
 };
+struct ObjectMacroProcessor final : Processor<ObjectMacroProcessor> {
+    static bool supports(const std::string &name) {
+        return name == "define" || name == "undef";
+    }
+    void process(Context &ctx) override {
+        static const std::set<std::string> values = {
+            "identifier", "number_literal", "string_literal", "char_literal", "true", "false", "null"
+        };
+        for (auto tag : ctx.annotations()) {
+            auto name = tag.field("name").text();
+            if (!supports(name))
+                continue;
+            auto args = tag.arguments();
+            if ((tag.parent().type() == "annotation_block") != (name == "define") || args.empty() ||
+                args.size() > (name == "define" ? 2u : 1u) || args.front().type() != "identifier")
+                ctx.error(tag, "expected #define(NAME) {...}, #define(NAME, value) {...} or #undef(NAME)");
+            auto code = "#" + name + " " + args.front().text();
+            if (args.size() == 2) {
+                if (!values.count(args.back().type()))
+                    ctx.error(tag, "expected a literal or identifier as macro value");
+                code += " " + args.back().text();
+            }
+            if (code.find_first_of("\r\n") != std::string::npos)
+                ctx.error(tag, "expected a single line macro");
+            if (name == "define")
+                ctx.directiveBlock(tag, code, "#undef " + args.front().text());
+            else
+                ctx.directive(tag, "\n" + code + "\n");
+        }
+    }
+};
 struct DirectiveProcessor final : Processor<DirectiveProcessor> {
     enum Position { open, alternate, fallback, close, forbidden };
     static const std::map<std::string, Position> &positions() {
         static const std::map<std::string, Position> table = {
             {"if", open},          {"ifdef", open},      {"ifndef", open},       {"elif", alternate},
-            {"else", fallback},    {"endif", close},     {"define", forbidden},  {"undef", forbidden},
+            {"else", fallback},    {"endif", close},
             {"pragma", forbidden}, {"error", forbidden}, {"warning", forbidden}, {"line", forbidden}};
         return table;
     }
@@ -83,13 +114,13 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
             auto value = args.empty() ? std::string() : args.front().text();
             if (value.find_first_of("\r\n") != std::string::npos)
                 ctx.error(tag, "expected a single line condition");
-            ctx.directive(tag, "#" + name + (value.empty() ? "" : " " + value), last);
+            ctx.directiveBlock(tag, "#" + name + (value.empty() ? "" : " " + value), last ? "#endif" : "");
         }
     }
 };
 inline bool syntaxAnnotation(const std::string &name) {
     static const std::set<std::string> names = {"include", "Pack", "private_scope"};
-    return names.count(name) || DirectiveProcessor::positions().count(name);
+    return names.count(name) || ObjectMacroProcessor::supports(name) || DirectiveProcessor::positions().count(name);
 }
 
 } // namespace detail
