@@ -16,6 +16,7 @@ void insert_cpp(Project& p, const Targets& targets, const Patch& patch, const st
     if (result.ec != std::errc{} || result.ptr != end || id == 0 || id >= targets.size())
         error(origin, "invalid C++ insertion target");
     const auto [i, j] = targets[id];
+    if (i == string::npos) error(origin, "source subject disappeared during projection");
     auto& top = p.decls.at(i);
     auto& d = j == string::npos ? top : top.members.at(j);
     if ((key.front() == 'S' || key.front() == 'E') && !record(d.kind) && d.body_offset == string::npos)
@@ -90,10 +91,19 @@ void annotate(Project& p, const Options& opt) {
 
     // Assign stable source handles and validate each annotated declaration.
     Targets targets(1); // Reserve zero for SDK objects with no source declaration.
+    // Empty scopes and generated directives can change ordinal positions.
+    // Keep SDK handles tied to original CST coordinates across projections.
+    std::map<std::pair<size_t, size_t>, size_t> handles;
     auto bind = [&](Decl& d, size_t i, size_t j) {
         if (d.kind == Kind::Directive) return;
-        d.source_id = targets.size();
-        targets.emplace_back(i, j);
+        if (record(d.kind) || d.kind == Kind::Alias || d.kind == Kind::Function ||
+            d.kind == Kind::Method || d.kind == Kind::Field) {
+            auto key = std::make_pair(d.source_file_id, d.source_begin);
+            auto [it, added] = handles.try_emplace(key, targets.size());
+            if (added) targets.emplace_back(i, j);
+            else targets.at(it->second) = {i, j};
+            d.source_id = it->second;
+        }
         for (const auto& a : d.attrs) {
             if (!opt.allow_annotations)
                 error(a.origin, "annotations execute native host code; use --allow-annotations for "
@@ -104,7 +114,7 @@ void annotate(Project& p, const Options& opt) {
         }
     };
     auto index_snapshot = [&] {
-        targets.resize(1);
+        std::fill(targets.begin(), targets.end(), std::make_pair(string::npos, string::npos));
         for (size_t i = 0; i < p.decls.size(); ++i) {
             auto& d = p.decls[i];
             bind(d, i, string::npos);

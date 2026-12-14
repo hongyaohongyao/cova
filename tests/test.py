@@ -2221,6 +2221,22 @@ int test() {
         self.assertFalse((self.out / "src/Generic.cpp").exists())
         self.build_run()
 
+    def test_wrap_handle_survives_include_only_branch(self):
+        self.put("A.cova", """#if(1) { #include("cstdint") }
+            struct First { int value; };
+        """)
+        self.put("B.cova", """struct Second { int other; };
+            int answer(){return 0;}""")
+        self.put("Insert.cpp", """struct Insert : cova::Processor<Insert> {
+            void process(cova::Context& c) override {
+                for (const auto& f : c.functions())
+                    if (f.name == "answer") c.insertCpp(f.bodyStart(), "return 42;");
+            }
+        };""", self.annotation)
+        self.put("main.cpp", "#include <B.hpp>\nint main(){return answer()!=42;}")
+        self.generate("--allow-annotations")
+        self.build_run()
+
     def test_unbalanced_conditionals(self):
         self.put("Option.cova", "#if(VERSION)\n")
         self.generate(error="#if|preprocessor|conditional|directive")
