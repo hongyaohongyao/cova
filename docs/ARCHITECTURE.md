@@ -35,6 +35,8 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 
 ## Compiler phases
 
+[How .hpp and .cpp splitting works · 匿名块与循环依赖](how_splitting_work.md)
+
 1. **Parse each Cova buffer once** with Tree-sitter. Collect CST subjects, their source ranges and attached annotations. Generated member fragments use a class context.
 2. **Build the immutable SDK snapshot** from CST subjects and source buffers. Bind typed user arguments to declarations. Keep syntax annotations in the CST so paths and conditional expressions are never evaluated as host C++ arguments.
 3. **Run one processor round**. The generated runner invokes the built-in and project processors sequentially on the same snapshot with separate patch buffers. After all invocations succeed, merge syntax edits, refresh affected declarations from the retained trees, then merge SDK insertions and generated units. No processor sees another processor’s output in this round.
