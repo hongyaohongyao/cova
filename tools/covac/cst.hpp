@@ -59,7 +59,7 @@ class Context {
     vector<Attachment> subjects;
     vector<Node> tags;
     bool conditional_snapshot = false;
-    std::set<size_t> public_includes, directives;
+    std::set<size_t> public_includes, directives, closes, branches;
     // Actions run when the corresponding declaration has been materialized.
     std::map<size_t, vector<std::function<void(Decl &)>>> actions;
     vector<Edit> edits;
@@ -111,6 +111,12 @@ class Context {
         for (uint32_t i = 0; i < cursor; ++i) {
             auto key = ts_node_field_name_for_child(n, i);
             names += key && View(key) == "declarator";
+        }
+        if (names > 1) {
+            for (auto parent = ts_node_parent(n); !ts_node_is_null(parent); parent = ts_node_parent(parent)) {
+                if (ts_node_symbol(parent) == symbol("compound_statement"))
+                    return subject(c, n);
+            }
         }
         if (names > 1)
             error(c.syntax.where(n), "declare one entity per declaration");

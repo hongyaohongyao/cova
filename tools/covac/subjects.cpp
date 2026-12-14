@@ -585,7 +585,7 @@ struct SubjectMapper {
             forward.header = spelling(d.kind) + " " + forward.name + ";";
             forward.access = cls.kind == Kind::Class ? "private" : "public";
             forward.unit = uid;
-            cls.members.push_back(std::move(forward));
+            cls.members.insert(cls.members.begin(), std::move(forward));
         }
         d.kind = Kind::Nested;
         d.definition.kind = Decl::Definition::Kind::internal;
@@ -631,7 +631,25 @@ struct SubjectMapper {
     }
     void visit(Syntax block, const Name &ns, const Name &path, Decl *owner) {
         Frame frame{ns, path, owner, owner && owner->kind == Kind::Class ? "private" : "public"};
-        block.each([&](Syntax n) {
+        auto emit = [&](auto &&self, Syntax n) -> void {
+            if (n.kind() == Form::AnnotationBlock) {
+                auto tag = n.get("annotation");
+                if (ctx.branches.contains(tag.begin())) {
+                    self(self, tag);
+                    n.get("body").each([&](Syntax child) { self(self, child); });
+                    if (ctx.closes.contains(tag.begin())) {
+                        Decl end;
+                        end.unit = uid;
+                        end.ns = ns;
+                        end.access = frame.access;
+                        end.kind = Kind::Directive;
+                        end.header = "#endif";
+                        end.replay_directive = true;
+                        (owner ? owner->members : p.decls).push_back(std::move(end));
+                    }
+                    return;
+                }
+            }
             auto binding = mapping(n);
             auto t = n.get("type");
             if (binding.kind == Kind::Field && !n.get("declarator") && type_symbol(mapping(t).kind)) {
@@ -672,7 +690,8 @@ struct SubjectMapper {
             } else if (d.uses.empty())
                 references(d, n, string::npos, {});
             (owner ? owner->members : p.decls).push_back(std::move(d));
-        });
+        };
+        block.each([&](Syntax n) { emit(emit, n); });
     }
 };
 struct SourceState {
@@ -737,7 +756,7 @@ void finish_syntax(Project &p, vector<vector<Patch>> &groups) {
         accept(patch);
     for (auto &group : groups)
         std::erase_if(group, [&](const Patch &patch) {
-            if (string("HPAB").find(patch.kind) == string::npos)
+            if (string("HPABE").find(patch.kind) == string::npos)
                 return false;
             accept(patch);
             return true;

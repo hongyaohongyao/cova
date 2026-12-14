@@ -64,7 +64,16 @@ void apply_patch(Context &c, uint32_t begin, const Patch &patch) {
         error(c.syntax.where(tag), "duplicate directive");
     if (patch.kind == 'H')
         c.public_includes.insert(begin);
-    c.replace(tag, patch.code);
+    auto block = ts_node_parent(tag);
+    if ((patch.kind == 'P' || patch.kind == 'E') && ts_node_symbol(block) == symbol("annotation_block")) {
+        auto body = field(block, "body");
+        c.replace(tag, "\n" + patch.code + "\n");
+        c.replace(ts_node_child(body, 0), "");
+        c.replace(ts_node_child(body, ts_node_child_count(body) - 1), patch.kind == 'E' ? "\n#endif\n" : "\n");
+        if (patch.kind == 'E') c.closes.insert(begin);
+    } else {
+        c.replace(tag, patch.code);
+    }
 }
 void expand(Context &c, string *snapshot) {
     if (!snapshot && c.tags.empty())
@@ -90,8 +99,10 @@ void expand(Context &c, string *snapshot) {
             tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);
         const auto name = c.name(tag);
         // The snapshot index must allow alternative definitions before the processor round.
-        if (snapshot && cova::detail::DirectiveProcessor::positions().count(name))
-            c.conditional_snapshot = true;
+        if (cova::detail::DirectiveProcessor::positions().count(name)) {
+            c.branches.insert(ts_node_start_byte(tag));
+            if (snapshot) c.conditional_snapshot = true;
+        }
         if (!cova::detail::syntaxAnnotation(name)) {
             if (found == subjects.end())
                 error(c.syntax.where(tag), "annotation needs a subject");

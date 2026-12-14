@@ -450,7 +450,7 @@ std::vector<std::vector<Patch>> read_patches(const fs::path& path, size_t files,
         while (count--) {
             size_t n, m;
             char kind;
-            if (!(input >> kind >> n >> m) || (kind != 'M' && kind != 'D' && kind != 'U' && kind != 'I' && kind != 'H' && kind != 'P' && kind != 'A' && kind != 'B') ||
+            if (!(input >> kind >> n >> m) || (kind != 'M' && kind != 'D' && kind != 'U' && kind != 'I' && kind != 'H' && kind != 'P' && kind != 'E' && kind != 'A' && kind != 'B') ||
                 input.get() != '\n' || n > size || m > size - n)
                 invalid();
             Patch p{string(n, '\0'), string(m, '\0'), kind};

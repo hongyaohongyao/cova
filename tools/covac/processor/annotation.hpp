@@ -451,8 +451,8 @@ public:
         auto line = "#include <" + path + ">";
         patches_.push_back({'H', key(tag), line});
     }
-    void directive(CstNode tag, std::string code) {
-        patches_.push_back({'P', key(tag), std::move(code)});
+    void directive(CstNode tag, std::string code, bool last = false) {
+        patches_.push_back({last ? 'E' : 'P', key(tag), std::move(code)});
     }
     void wrap(CstNode tag, std::string before, std::string after) {
         patches_.push_back({'B', key(tag), std::move(before)});

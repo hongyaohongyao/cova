@@ -242,8 +242,13 @@
           "name": "annotation"
         },
         {
-          "type": "SYMBOL",
-          "name": "annotation_block"
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "statement_annotation_block"
+          },
+          "named": true,
+          "value": "annotation_block"
         }
       ]
     },
@@ -5790,6 +5795,15 @@
         {
           "type": "SYMBOL",
           "name": "annotation"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "member_annotation_block"
+          },
+          "named": true,
+          "value": "annotation_block"
         }
       ]
     },
@@ -18315,6 +18329,56 @@
       },
       "named": true,
       "value": "namespace_identifier"
+    },
+    "statement_annotation_block": {
+      "type": "PREC",
+      "value": 2,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "annotation",
+            "content": {
+              "type": "SYMBOL",
+              "name": "annotation"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "body",
+            "content": {
+              "type": "SYMBOL",
+              "name": "compound_statement"
+            }
+          }
+        ]
+      }
+    },
+    "member_annotation_block": {
+      "type": "PREC",
+      "value": 2,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "annotation",
+            "content": {
+              "type": "SYMBOL",
+              "name": "annotation"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "body",
+            "content": {
+              "type": "SYMBOL",
+              "name": "field_declaration_list"
+            }
+          }
+        ]
+      }
     },
     "annotation_block": {
       "type": "PREC",

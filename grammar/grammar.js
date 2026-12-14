@@ -12,8 +12,11 @@ module.exports = grammar(CPP, {
   name: 'cova',
   rules: {
     _top_level_item: scope,
-    _block_item: scope,
-    _field_declaration_list_item: ($, base) => choice(...items(base), $.annotation),
+    _block_item: ($, base) => choice(...items(base), $.annotation,
+      alias($.statement_annotation_block, $.annotation_block)),
+    statement_annotation_block: $ => prec(2, seq(field('annotation', $.annotation), field('body', $.compound_statement))),
+    member_annotation_block: $ => prec(2, seq(field('annotation', $.annotation), field('body', $.field_declaration_list))),
+    _field_declaration_list_item: ($, base) => choice(...items(base), $.annotation, alias($.member_annotation_block, $.annotation_block)),
     annotation_block: $ => prec(2, seq(field('annotation', $.annotation), field('body', $.declaration_list))),
     annotation: $ => prec.right(seq(
       field('marker', $.annotation_marker),

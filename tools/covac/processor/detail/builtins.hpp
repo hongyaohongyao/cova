@@ -52,40 +52,39 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
         return table;
     }
     void process(Context &ctx) override {
-        struct Branch {
-            CstNode tag;
-            bool ended;
-        };
-        std::vector<Branch> stack;
+        std::vector<CstNode> continuations;
         for (auto tag : ctx.annotations()) {
             auto name = tag.field("name").text();
             auto rule = positions().find(name);
             if (rule == positions().end())
                 continue;
             auto pos = rule->second;
-            if (pos == forbidden)
+            if (pos == forbidden || pos == close)
                 ctx.error(tag, "unsupported directive #" + name);
-            bool empty = pos == fallback || pos == close;
             auto args = tag.arguments();
-            if (args.size() != (empty ? 0u : 1u))
+            if (args.size() != (pos == fallback ? 0u : 1u))
                 ctx.error(tag, "wrong arguments for #" + name);
-            auto value = empty ? std::string() : args.front().text();
+            auto block = tag.parent();
+            if (block.type() != "annotation_block")
+                ctx.error(tag, "expected #" + name + " block");
+            if (pos != open && std::find(continuations.begin(), continuations.end(), tag) == continuations.end())
+                ctx.error(tag, "unmatched conditional directive");
+            auto next = block.nextSibling();
+            while (next && next.extra()) next = next.nextSibling();
+            bool last = true;
+            if (pos != fallback && next && next.type() == "annotation_block") {
+                auto candidate = next.field("annotation");
+                auto it = positions().find(candidate.field("name").text());
+                if (it != positions().end() && (it->second == alternate || it->second == fallback)) {
+                    continuations.push_back(candidate);
+                    last = false;
+                }
+            }
+            auto value = args.empty() ? std::string() : args.front().text();
             if (value.find_first_of("\r\n") != std::string::npos)
                 ctx.error(tag, "expected a single line condition");
-            if (pos == open)
-                stack.push_back({tag, false});
-            else if (stack.empty() || stack.back().tag.parent() != tag.parent())
-                ctx.error(tag, "unmatched conditional directive");
-            else if (pos == close)
-                stack.pop_back();
-            else if (stack.back().ended)
-                ctx.error(tag, "conditional branch after #else");
-            else
-                stack.back().ended = pos == fallback;
-            ctx.directive(tag, "#" + name + (empty ? "" : " " + value));
+            ctx.directive(tag, "#" + name + (value.empty() ? "" : " " + value), last);
         }
-        if (!stack.empty())
-            ctx.error(stack.back().tag, "unclosed conditional directive");
     }
 };
 inline bool syntaxAnnotation(const std::string &name) {

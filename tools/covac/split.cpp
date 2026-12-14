@@ -16,7 +16,8 @@ void split(Decl &d, const Decl *owner) {
         d.header.clear();
         return;
     case Placement::constant:
-        d.header = "#if defined(__cpp_inline_variables)\ninline\n#endif\n" + d.header;
+        if (!d.is_inline)
+            d.header = "#if defined(__cpp_inline_variables)\ninline\n#endif\n" + d.header;
         return;
     case Placement::global:
         d.impl = std::move(d.header);

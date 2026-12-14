@@ -788,7 +788,15 @@
         "required": true,
         "types": [
           {
+            "type": "compound_statement",
+            "named": true
+          },
+          {
             "type": "declaration_list",
+            "named": true
+          },
+          {
+            "type": "field_declaration_list",
             "named": true
           }
         ]
@@ -2929,6 +2937,10 @@
         },
         {
           "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "annotation_block",
           "named": true
         },
         {

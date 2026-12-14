@@ -549,7 +549,9 @@ struct Verify : cova::Processor<Verify> {
                 auto root = ctx.root(tag.span().fileId);
                 if (ctx.roots().size() != 2) ctx.error("CST root count");
                 if (root.type() != "translation_unit") ctx.error("CST root kind");
-                if (tag.parent() != root) ctx.error("CST annotation parent");
+                auto branch = ctx.annotations("if").at(0).parent();
+                if (branch.parent() != root || tag.parent() != branch.field("body"))
+                    ctx.error("CST annotation parent");
                 if (type != pack.subject()) ctx.error("CST stacked tags");
                 if (ctx.cst(*ctx.findClass("Data")) != type) ctx.error("CST type identity");
                 if (type.field("name").text() != "Data") ctx.error("CST name");
@@ -571,10 +573,10 @@ struct Verify : cova::Processor<Verify> {
         self.put("A.cova", "struct Other {};")
         self.put("B.cova", """// 中文
             #include("cstdint")
-            #if(1)
+            #if(1) {
             #Pack(1) /* stacked */ #Inspect(/* value */ 17)
             struct Data { char x; int y; };
-            #endif()""")
+            }""")
         self.put("main.cpp", """#include <B.hpp>
             static_assert(sizeof(Data) == 5, "pack");
             int main() { return Data{}.answer() != 17; }""")
@@ -1299,11 +1301,11 @@ struct Verify : cova::Processor<Verify> {
         self.put("Source.cova", "namespace src { int choose(){return 1;} }")
         self.put("Facade.cova", """
             namespace api {
-            #if(0)
+            #if(0) {
                 using src::choose;
-            #else()
+            } #else {
                 inline int choose(){return 2;}
-            #endif()
+            }
             }
         """)
         self.put("main.cpp", "#include <Facade.hpp>\nint main(){return api::choose()!=2;}")
@@ -1480,9 +1482,9 @@ struct Verify : cova::Processor<Verify> {
         source = self.out / "src/Only.cpp"
         self.assertTrue(source.is_file())
         self.put("Only.cova", """
-            #if(1)
+            #if(1) {
             struct Only { constexpr int answer() const { return 42; } };
-            #endif()
+            }
             """)
         self.put("main.cpp", "#include <Only.hpp>\nint main(){return Only{}.answer()!=42;}")
         self.generate()
@@ -1537,7 +1539,12 @@ struct Verify : cova::Processor<Verify> {
     def test_private_nested_definition_and_friend(self):
         self.put("Owner.cova", """namespace n {
             class Owner { friend class Observer;
-                public: int value() { return State{}.n; }
+                State *state = nullptr;
+                public: int value() {
+                    int left = 1, right = 2;
+                    for (int i=0, j=1; i<j; ++i) left += i;
+                    return State{}.n + left + right - 3;
+                }
             };
             struct Owner::State { int n=9; };
         }""")
@@ -1613,9 +1620,9 @@ struct Verify : cova::Processor<Verify> {
     def test_private_directives_and_helpers_share_scope(self):
         self.put("Local.cova", """#private_scope {
 
-            #if(1)
+            #if(1) {
             namespace { int helper() { int v[] = {17}; return v[0]; } }
-            #endif()
+            }
 
         }
         int read_local() { return helper(); }""")
@@ -1623,7 +1630,7 @@ struct Verify : cova::Processor<Verify> {
         self.generate()
         self.build_run()
         self.put("Local.cova", "#private_scope {\n#if(1)\n}\n#endif()\n")
-        self.generate(error="conditional")
+        self.generate(error="expected #if block|unsupported directive")
 
     def test_structured_global_alias_with_trivia_and_shadowing(self):
         self.put("Enemy.cova", "namespace engine { struct Enemy { int hp = 9; }; }")
@@ -1697,8 +1704,8 @@ struct Verify : cova::Processor<Verify> {
         self.build_run()
 
     def test_repeated_conditional_fallback(self):
-        self.put("Guard.cova", "#if(1)\n#else()\n#else()\n#endif()")
-        self.generate(error="conditional branch")
+        self.put("Guard.cova", "#if(1) {} #else {} #else {}")
+        self.generate(error="unmatched conditional")
 
     def test_native_directives_rejected(self):
         for directive in ('#define X 42', '#undef X', '#pragma once', '# include <string>',
@@ -1711,7 +1718,7 @@ struct Verify : cova::Processor<Verify> {
 
     def test_private_block_rejects_class_scope(self):
         self.put("Bad.cova", "struct A { #private_scope { int hidden; } };")
-        self.generate(error="invalid cova syntax")
+        self.generate(error="visibility blocks require file or namespace scope")
 
     def test_reject_old_public_block(self):
         self.put("Bad.cova", "#public { int hidden; }")
@@ -1750,9 +1757,9 @@ struct Verify : cova::Processor<Verify> {
             #include(\"cstdint\")
             inline int VALUE(int t) { return t+1; }
         #private_scope {
-            #if(1)
+            #if(1) {
             #include(\"Secret.hpp\")
-            #endif()
+            }
         }
         struct Demo { int value() { return VALUE(HIDDEN_VALUE); } };""")
         self.put("main.cpp", """#include <Demo.hpp>
@@ -1936,11 +1943,11 @@ struct Verify : cova::Processor<Verify> {
             struct Switch {
                 int number;
                 Switch(int n = 1) : number(secret(n)) {}
-                #if(1)
+                #if(1) {
                 int read() const { return secret(number); }
-                #else()
+                } #else {
                 int read() const { return 0; }
-                #endif()
+                }
                 bool operator==(const Switch& other) const {
                     return secret(number) == secret(other.number);
                 }
@@ -1987,11 +1994,11 @@ struct Verify : cova::Processor<Verify> {
         self.put("Cfg.cova", """inline int BASE(int x) { return x+3; }
             #private_scope { constexpr int OFFSET = 2; }
 
-            #if(1)
+            #if(1) {
             int value() { return BASE(OFFSET); }
-            #else()
+            } #else {
             int value() { return 0; }
-            #endif()
+            }
 
         """)
         self.put("main.cpp", "#include <Cfg.hpp>\nint main(){return value()!=5;}")
@@ -2010,11 +2017,11 @@ struct Verify : cova::Processor<Verify> {
         self.put("Guard.cova", """#private_scope() { constexpr int hidden = 1; }
             #Tag struct A {};
             #Tag() struct B {};
-            #if(0)
+            #if(0) {
             struct Pick { char x; };
-            #else
+            } #else {
             struct Pick { int x; };
-            #endif
+            }
         """)
         self.put("main.cpp", """#include <Guard.hpp>
             int main() { return sizeof(Pick) != sizeof(int); }""")
@@ -2022,26 +2029,53 @@ struct Verify : cova::Processor<Verify> {
         self.build_run()
 
     def test_conditional_arity(self):
-        for directive in ("#if", "#elif", "#else(1)", "#endif(1)"):
+        for directive in ("#if", "#elif", "#else(1)"):
             with self.subTest(directive=directive):
                 self.put("Guard.cova", directive)
                 self.generate(error="wrong arguments")
+        self.put("Guard.cova", "#endif")
+        self.generate(error="unsupported directive")
         self.put("Guard.cova", "#private_scope(1) { int x; }")
         self.generate(error="expected #private_scope")
 
     def test_preprocessor_order(self):
         self.put("Pack.cova", """
 
-            #if(1)
+            #if(1) {
             #Pack(1)
             struct Variant { char x; int y; };
-            #else
+            } #else {
             struct Variant { double d; };
-            #endif
+            }
 
 
         """)
         self.put("main.cpp", "#include <Pack.hpp>\nint main(){return sizeof(Variant)!=5;}")
+        self.generate()
+        self.build_run()
+
+    def test_nested_branch_blocks(self):
+        self.put("N.cova", """namespace n {
+#if(1) {
+struct C {
+    #if(1) {
+        int value() { return 5; }
+    } #else {
+        int value() { return 0; }
+    }
+};
+} #elif(0) {
+struct C {};
+} #else {
+struct C { int x; };
+}
+int test() {
+    #if(0) { return 0; }
+    #else { return C{}.value(); }
+}
+}
+""")
+        self.put("main.cpp", "#include <N.hpp>\nint main() { return n::test()!=5; }")
         self.generate()
         self.build_run()
 
