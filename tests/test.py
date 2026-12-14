@@ -1510,6 +1510,38 @@ struct Verify : cova::Processor {
         self.put("Local.cova", "#private_scope {\n#if(1)\n}\n#endif()\n")
         self.generate(error="conditional")
 
+    def test_post_processor_split_sees_generated_class_alias(self):
+        self.put("Counter.cova", """#Generate struct Counter {
+            auto first() const { return 1; }
+        };""")
+        self.put("Expand.cova", """struct Expand : cova::Processor {
+            void process(cova::Context& ctx) override {
+                ctx.addMember("Counter", "using Result = int;");
+                ctx.addMember("Counter", "Result read(int n = 3) const { return n + first(); }");
+            }
+        };""", self.annotation)
+        self.put("main.cpp", """#include <Counter.hpp>
+            int main() { return Counter{}.read() != 4; }""")
+        self.generate("--allow-annotations")
+        self.assertIn("Counter::Result Counter::read(int n) const",
+                      (self.out / "src/Counter.cpp").read_text())
+        self.build_run()
+
+    def test_cst_references_ignore_literals_and_comments(self):
+        self.put("Hidden.cova", "struct Hidden {};")
+        self.put("Visible.cova", """struct Visible {
+            const char* title() const { /* Hidden::foo */ return R"(Hidden{})"; }
+        };""")
+        self.put("main.cpp", """#include <Visible.hpp>
+            int main() { return Visible{}.title()[0] != 'H'; }""")
+        self.generate()
+        self.assertNotIn("Hidden.hpp", (self.out / "src/Visible.cpp").read_text())
+        self.build_run()
+
+    def test_repeated_conditional_fallback(self):
+        self.put("Guard.cova", "#if(1)\n#else()\n#else()\n#endif()")
+        self.generate(error="conditional branch")
+
     def test_native_directives_rejected(self):
         for directive in ('#define X 42', '#undef X', '#pragma once', '# include <string>',
                           '#include "a.h"', '#ifdef FLAG', '#if FLAG', '#else', '#endif',

@@ -1,5 +1,5 @@
 #include "project.hpp"
-#include "lexer.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -129,7 +129,7 @@ class Generator {
     // never mistake a variable for a class.
     std::map<string, size_t> symbols;
     // Named using declarations resolve through the full symbol table in
-    // import_deps(). Bare tokens can only discover values in their own unit.
+    // import_deps(). Unqualified references can only discover values in their own unit.
     struct UnitValues {
         Set names;
         std::map<string, size_t> symbols;
@@ -149,43 +149,18 @@ class Generator {
     void scan(Needs& needs, const Decl& d, const Decl& part, bool impl, bool signature = false,
               const std::map<string, size_t>* initializers = nullptr) const {
         if (part.kind == "friend" || part.kind == "forward") return;
-        std::span<const string> words(part.tokens);
-        if (!impl) words = words.first(part.header_count);
-        auto word = [&](size_t i) -> string { return i < words.size() ? words[i] : ""; };
-        int brace = 0;
-        for (size_t i = 0; i < words.size(); ++i) {
-            const auto& id = words[i];
-            if (id == "{") ++brace;
-            if (id == "}") --brace;
+        for (const auto& use : part.uses) {
+            if (!impl && use.implementation) continue;
+            const auto& id = use.id;
+            const auto& raw = use.qualified;
             if (!initializers && !function_names.count(id) && !short_types.count(id) &&
                 !values[d.unit].names.count(id)) continue;
-            if (word(i - 1) == "." || word(i - 1) == "->") continue;
-            if (id == part.name && (record(part.kind) || part.kind == "enum") &&
-                (word(i - 1) == "struct" || word(i - 1) == "class" || word(i - 1) == "enum"))
-                continue;
-            // The alias being declared is not an input to its own definition.
-            if (part.kind == "alias" && i == part.alias_name_index) continue;
-            string raw = id;
-            size_t start = i;
-            while (start >= 2 && word(start - 1) == "::") {
-                const string left = word(start - 2);
-                if (left.empty() ||
-                    (!std::isalpha(static_cast<unsigned char>(left[0])) && left[0] != '_'))
-                    break;
-                if (left == "return" || left == "const" || left == "public" || left == "private" ||
-                    left == "protected" || left == "virtual" || left == "volatile" || left == "static" ||
-                    left == "inline" || left == "constexpr" || left == "mutable")
-                    break;
-                raw = left + "::" + raw;
-                start -= 2;
-            }
-            if (start && word(start - 1) == "::") raw = "::" + raw;
             if (raw == id && std::any_of(d.members.begin(), d.members.end(), [&](const Decl& m) {
                     return m.name == id && (record(m.kind) || m.kind == "enum" || m.kind == "forward" || m.kind == "alias");
                 }))
                 continue;
             if (!initializers && function_names.count(id) &&
-                (impl || (brace > 0 && word(i+1) == "("))) {
+                (impl || (use.body && use.call))) {
                 const auto fn = p.lookup_symbol(raw, d, functions);
                 if (!fn.empty()) {
                     for (auto u : qualified_globals.at(fn))
@@ -203,38 +178,27 @@ class Generator {
             if (q.empty() && values[d.unit].names.count(id))
                 q = p.lookup_symbol(raw, d, values[d.unit].symbols);
             if (q.empty() || (q == d.key() && d.kind == "template_type")) continue;
-            size_t j = i + 1;
-            while (word(j) == "const" || word(j) == "volatile") ++j;
-            // Both "int T::*" and "T (*callback)(...)" can name an
-            // incomplete class. Ordinary T::member still needs its definition.
-            const bool member_pointer = word(j) == "::" && word(j + 1) == "*";
-            const bool grouped = (part.kind == "field" || part.kind == "alias") && word(j) == "(";
-            const auto op = word(grouped ? j + 1 : j);
-            const bool pointer = member_pointer || op == "*" || op == "&" || op == "&&";
+            const bool pointer = use.pointer;
             const bool inline_function = (part.kind == "function" || part.kind == "method") &&
-                                         part.impl.empty() && part.header.find('{') != string::npos;
+                                         part.impl.empty() && part.body_offset != string::npos;
             bool strong = impl || inline_function || !record(named(q).kind) ||
-                          (!pointer && !signature) || (word(j) == "::" && !member_pointer) ||
-                          (start > 0 && word(start - 1) == "<");
+                          (!pointer && !signature) || use.scope ||
+                          use.template_argument;
             if (q == d.key() && (record(d.kind) || d.kind == "enum" || d.kind == "variable"))
                 continue;
             // A forward declaration suffices for a reference in a signature or
             // the pointee of a smart pointer. Keep full includes whenever possible:
             // inline code and implicit destructors may still benefit from them.
             const bool method_signature = part.kind == "method" && !inline_function &&
-                                          part.header.find_first_of("={") == string::npos;
-            const bool smart = start >= 4 && word(start - 1) == "<" && word(j) == ">" &&
-                               word(start - 3) == "::" && word(start - 4) == "std" &&
-                               (word(start - 2) == "shared_ptr" || word(start - 2) == "weak_ptr" ||
-                                word(start - 2) == "unique_ptr");
-            if (strong && !impl && !brace && record(named(q).kind) &&
-                (smart || (inline_function && pointer) || (method_signature && word(j) != "::"))) {
+                                          !part.has_default_argument && !part.is_pure_virtual && !part.is_defaulted && !part.is_deleted;
+            const bool smart = use.smart_pointer;
+            if (strong && !impl && !use.body && record(named(q).kind) &&
+                (smart || (inline_function && pointer) || (method_signature && !use.scope))) {
                 needs.optional.insert(q);
                 strong = false;
             }
-            if (!impl && !brace && declared.count(d.unit) && declared.at(d.unit).count(q) && record(named(q).kind) &&
-                word(j) != "::" && (pointer || part.kind == "method" || word(start - 1) == "<" ||
-                                    (word(start - 1) == "const" && word(start - 2) == "<"))) {
+            if (!impl && !use.body && declared.count(d.unit) && declared.at(d.unit).count(q) && record(named(q).kind) &&
+                !use.scope && (pointer || part.kind == "method" || use.template_argument)) {
                 strong = false;
                 needs.optional.erase(q);
             }
@@ -281,7 +245,8 @@ class Generator {
     }
     static bool function_decl(const Decl& d) {
         return (d.kind == "function" || d.kind == "method") &&
-               d.header.find_first_of("<={") == string::npos;
+               !d.has_default_argument && !d.is_pure_virtual && !d.is_defaulted && !d.is_deleted &&
+               (d.body_offset == string::npos || !d.impl.empty());
     }
     void analyze() {
         for (const auto& d : p.decls)
@@ -363,8 +328,8 @@ class Generator {
         Set helpers;
         auto uses_helper = [&](auto&& self, const Decl& part) -> bool {
             if (part.impl.empty() && (part.kind == "method" || part.kind == "template")) {
-                for (size_t n = 1; n < part.tokens.size(); ++n)
-                    if (part.tokens[n] == "(" && helpers.contains(part.tokens[n-1])) return true;
+                for (const auto& use : part.uses)
+                    if (use.call && helpers.contains(use.id)) return true;
             }
             for (const auto& m : part.members) if (self(self, m)) return true;
             return false;
@@ -618,6 +583,6 @@ void generate(const Project& project, const Options& opt) {
     }
     write_changed(manifest, listing);
     std::cout << "covac: " << project.units.size() << " unit(s), " << project.named.size()
-              << " named type(s), " << outputs.size() << " output(s), lexer=" << lexer_backend() << "\n";
+              << " named type(s), " << outputs.size() << " output(s), parser=Tree-sitter" << "\n";
 }
 } // namespace covac

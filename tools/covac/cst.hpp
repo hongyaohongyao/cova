@@ -1,0 +1,139 @@
+#pragma once
+#include "project.hpp"
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <tree_sitter/api.h>
+
+extern "C" const TSLanguage *tree_sitter_cova();
+
+namespace covac::cst {
+using Node = TSNode;
+using View = std::string_view;
+using Symbol = TSSymbol;
+
+struct Tree {
+    const string &source;
+    const string &file;
+    std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser{ts_parser_new(), ts_parser_delete};
+    std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree{nullptr, ts_tree_delete};
+
+    Tree(const string &text, const string &path) : source(text), file(path) {
+        if (source.size() > UINT32_MAX || !ts_parser_set_language(parser.get(), tree_sitter_cova()))
+            error(file, "unsupported file size or parser ABI");
+        tree.reset(ts_parser_parse_string(parser.get(), nullptr, source.data(), uint32_t(source.size())));
+        if (!tree)
+            error(file, "Tree-sitter parsing failed");
+    }
+    Node root() const { return ts_tree_root_node(tree.get()); }
+    View text(Node n) const {
+        if (ts_node_is_null(n))
+            return {};
+        return View(source).substr(ts_node_start_byte(n), ts_node_end_byte(n) - ts_node_start_byte(n));
+    }
+    string where(Node n) const {
+        const auto p = ts_node_start_point(n);
+        return file + ":" + std::to_string(p.row + 1) + ":" + std::to_string(p.column + 1);
+    }
+};
+inline Node field(Node n, View name) {
+    return ts_node_child_by_field_name(n, name.data(), uint32_t(name.size()));
+}
+inline Symbol symbol(View name) {
+    return ts_language_symbol_for_name(tree_sitter_cova(), name.data(), uint32_t(name.size()), true);
+}
+struct Subject {
+    Node node;
+    vector<Node> attributes;
+};
+struct Edit {
+    uint32_t begin, end;
+    string replacement;
+};
+
+// The CST owns every extent. No source line scanning or keyword tokenizer.
+class Context {
+  public:
+    Tree syntax;
+    vector<Subject> subjects;
+    vector<Node> tags;
+    std::set<size_t> public_includes;
+    // Actions run when the corresponding declaration has been materialized.
+    std::map<size_t, vector<std::function<void(Decl &)>>> actions;
+    vector<Edit> edits;
+    explicit Context(const string &s, const string &file) : syntax(s, file) {}
+    void replace(Node n, string text) {
+        // Preserve byte offsets and line numbers for SDK source ranges.
+        auto original = syntax.text(n);
+        if (text.size() > original.size())
+            error(syntax.where(n), "annotation expansion exceeds source span");
+        for (size_t i = text.size(); i < original.size(); ++i)
+            text += original[i] == '\n' ? '\n' : ' ';
+        edits.push_back({ts_node_start_byte(n), ts_node_end_byte(n), std::move(text)});
+    }
+    string apply() {
+        std::sort(edits.begin(), edits.end(), [](const auto &a, const auto &b) { return a.begin < b.begin; });
+        string out;
+        size_t previous = 0;
+        for (const auto &edit : edits) {
+            if (edit.begin < previous)
+                error(syntax.file, "overlapping processor edits");
+            out.append(syntax.source, previous, edit.begin - previous);
+            out += edit.replacement;
+            previous = edit.end;
+        }
+        return out.append(syntax.source, previous);
+    }
+    string name(Node n) const {
+        auto key = syntax.text(field(n, "name")).substr(1);
+        return string(key.starts_with("::") ? key.substr(2) : key);
+    }
+    void collect(Node n) {
+        if (ts_node_is_error(n) || ts_node_is_missing(n))
+            error(syntax.where(n), "invalid Cova syntax near " + string(syntax.text(n).substr(0, 48)));
+        const auto handler = collectors.find(ts_node_symbol(n));
+        if (handler != collectors.end())
+            handler->second(*this, n);
+        for (uint32_t i = 0; i < ts_node_child_count(n); ++i)
+            collect(ts_node_child(n, i));
+    }
+    using Handler = void (*)(Context &, Node);
+    static void subject(Context &c, Node n) { c.subjects.push_back({n, {}}); }
+    static void declaration(Context &c, Node n) {
+        auto cursor = ts_node_child_count(n);
+        unsigned names = 0;
+        for (uint32_t i = 0; i < cursor; ++i) {
+            auto key = ts_node_field_name_for_child(n, i);
+            names += key && View(key) == "declarator";
+        }
+        if (names > 1)
+            error(c.syntax.where(n), "declare one entity per declaration");
+        subject(c, n);
+    }
+    static void reject(Context &c, Node n) {
+        error(c.syntax.where(n), "native preprocessor input is not Cova syntax");
+    }
+    static void annotation(Context &c, Node n) { c.tags.push_back(n); }
+    inline static const std::map<Symbol, Handler> collectors{{symbol("annotation"), annotation},
+                                                             {symbol("declaration"), declaration},
+                                                             {symbol("field_declaration"), declaration},
+                                                             {symbol("function_definition"), subject},
+                                                             {symbol("class_specifier"), subject},
+                                                             {symbol("struct_specifier"), subject},
+                                                             {symbol("enum_specifier"), subject},
+                                                             {symbol("template_declaration"), subject},
+                                                             {symbol("alias_declaration"), subject},
+                                                             {symbol("type_definition"), subject},
+                                                             {symbol("compound_statement"), subject},
+                                                             {symbol("annotation_block"), subject},
+                                                             {symbol("preproc_def"), reject},
+                                                             {symbol("preproc_function_def"), reject},
+                                                             {symbol("preproc_if"), reject},
+                                                             {symbol("preproc_ifdef"), reject},
+                                                             {symbol("preproc_call"), reject},
+                                                             {symbol("preproc_include"), reject}};
+};
+
+void expand(Context &);
+} // namespace covac::cst

@@ -80,7 +80,15 @@ struct Decl {
     bool is_pure_virtual = false, is_deleted = false, is_defaulted = false;
     bool is_lvalue_qualified = false, is_rvalue_qualified = false;
     string noexcept_expression, explicit_expression, bit_width;
-    size_t alias_name_index = string::npos;
+    string alias_target;
+    // The SDK sees the original declaration and signature before output is split.
+    struct Definition {
+        enum class Kind { none, callable, global, internal, constant } kind = Kind::none;
+        string scope, result, declarator, initializer, body;
+        size_t nested_type = string::npos;
+        bool trailing = false;
+    } definition;
+    bool has_default_argument = false;
     string header, impl; // For records header is the text preceding the opening brace.
     string file;
     size_t source_file_id = 0;
@@ -88,9 +96,11 @@ struct Decl {
     size_t source_end = 0;
     int line = 1;
     size_t unit = 0;
-    // Keep token spellings for analysis after all names have been collected.
-    Strings tokens;
-    size_t header_count = 0;
+    struct Reference {
+        string id, qualified;
+        bool implementation, body, pointer, template_argument, smart_pointer, call, scope;
+    };
+    vector<Reference> uses;
     vector<Attribute> attrs;
     vector<BaseSpec> bases;
     size_t source_id = 0; // Local to the processor snapshot, including individual overloads.
@@ -147,9 +157,8 @@ inline string parent_scope(const string& ns) {
     return pos == string::npos ? "" : ns.substr(0, pos);
 }
 string read_file(const fs::path&);
-void parse(Project&, size_t unit, const string& code, const string& display,
-           Input input = Input::business, string ns = {}, const string& owner = "");
 void parse_source(Project&, size_t, const string&, const string&, Input, string ns = {}, const string& owner = "");
 void annotate(Project&, const Project& host, const Options&);
+void split_definitions(Project&);
 void generate(const Project&, const Options&);
 } // namespace covac

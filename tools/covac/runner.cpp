@@ -276,7 +276,8 @@ string host_source(const Project& host) {
         if (visited[i]) return;
         visited[i] = true;
         const auto& d = host.decls[i];
-        for (const auto& word : d.tokens) {
+        for (const auto& use : d.uses) {
+            const auto& word=use.id;
             auto found = symbols.find(word);
             if (found == symbols.end() || word == d.name) continue;
             for (auto dep : found->second) self(self, dep);

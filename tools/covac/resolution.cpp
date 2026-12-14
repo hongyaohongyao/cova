@@ -10,20 +10,7 @@ bool inside(const string& ns, const string& enclosing) {
 // Follow simple "using A = ns::T" and "typedef ns::T A" aliases only.
 // A template instantiation, pointer, decltype, etc. is not the named record.
 string alias_target(const Decl& alias) {
-    const auto& words = alias.tokens;
-    if (words.size() < 4) return {};
-    const bool using_alias = words.front() == "using";
-    size_t i = using_alias ? 3 : 1;
-    const auto end = words.size() - (using_alias ? 1 : 2);
-    string id;
-    if (i < end && words[i] == "::") id = words[i++];
-    while (i < end) {
-        id += words[i++];
-        if (i == end) return id;
-        if (words[i++] != "::") return {};
-        id += "::";
-    }
-    return {};
+    return alias.alias_target;
 }
 } // namespace
 
@@ -146,5 +133,19 @@ void Project::resolve_types() {
     };
     for (size_t i = 0; i < decls.size(); ++i)
         if (!decls[i].bases.empty()) visit(i);
+}
+void Project::index_types(size_t first, Input input) {
+    for (size_t i = first; i < decls.size(); ++i) {
+        const auto& d = decls[i];
+        for (auto ns = d.ns; !ns.empty(); ns = parent_scope(ns)) namespaces.insert(ns);
+        if (!record(d.kind) && d.kind != "enum" && d.kind != "alias" &&
+            d.kind != "template_type") continue;
+        auto [iter, ok] = named.emplace(d.key(), i);
+        if (!ok && units[d.unit].ordered && decls[iter->second].unit == d.unit) continue;
+        if (!ok) {
+            const char* message = input == Input::host ? "duplicate host type " : "duplicate type ";
+            error(d.origin(), message + d.key() + " (first defined at " + decls[iter->second].origin() + ")");
+        }
+    }
 }
 } // namespace covac

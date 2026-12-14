@@ -1,5 +1,5 @@
 #include "project.hpp"
-#include "lexer.hpp"
+
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -90,7 +90,7 @@ Usage: covac transpile <project, src, or src/cova> -o <output-directory> [option
   --host-cxx <path>      Host C++ compiler executable, without arguments
   --host-std <11|14|17|20>  C++ standard for annotation tools only (default 14)
   -I <path>              Extra host include directory, repeatable
-  --version              Show active lexer and version
+  --version              Show active parser and version
 C++ include search root: <output-directory>/include
 )";
 }
@@ -100,7 +100,7 @@ int start(int argc, char** argv) {
         return argc < 2 ? 2 : 0;
     }
     if (string(argv[1]) == "--version") {
-        std::cout << "covac 2.0.0-dev / lexer: " << lexer_backend() << '\n';
+        std::cout << "covac 2.0.0-dev / parser: Tree-sitter" << '\n';
         return 0;
     }
     if (string(argv[1]) != "transpile" || argc < 5) {
@@ -191,8 +191,10 @@ int start(int argc, char** argv) {
         const auto text = source_text(path);
         parse_source(p, p.units.size()-1, text, path.generic_string(), Input::business);
     }
+    split_definitions(host);
     p.resolve_types();
     annotate(p, host, opt);
+    split_definitions(p);
     generate(p, opt);
     return 0;
 }
