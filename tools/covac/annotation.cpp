@@ -67,7 +67,7 @@ void merge_processor_outputs(Project& p, const Options& opt, const vector<vector
                 if (it == p.named.end() ||
                     (patch.kind == 'M' && !record(p.decls[it->second].kind)) ||
                     (patch.kind == 'D' && !record(p.decls[it->second].kind) &&
-                     p.decls[it->second].kind != "alias")) {
+                     p.decls[it->second].kind != Kind::Alias)) {
                     const string kind = patch.kind == 'M' ? "member" : "declaration";
                     error(origin, "unknown " + kind + " target " + patch.owner);
                 }
@@ -103,9 +103,9 @@ void annotate(Project& p, const Project& host, const Options& opt) {
             if (!opt.allow_annotations)
                 error(a.origin, "annotations execute native host code; use --allow-annotations for "
                                 "trusted projects");
-            if (!record(d.kind) && d.kind != "alias" && d.kind != "field" &&
-                d.kind != "method" && d.kind != "function")
-                error(a.origin, "unsupported annotation target " + d.kind);
+            if (!record(d.kind) && d.kind != Kind::Alias && d.kind != Kind::Field &&
+                d.kind != Kind::Method && d.kind != Kind::Function)
+                error(a.origin, "unsupported annotation target " + spelling(d.kind));
             has_annotations = true;
         }
     };
@@ -120,7 +120,6 @@ void annotate(Project& p, const Project& host, const Options& opt) {
     const auto results = run_processors(p, opt, host_includes);
     merge_processor_outputs(p, opt, results, targets);
     // Generated declarations take part in final dependency analysis only.
-    if (!results.empty()) p.resolve_types();
     if (!results.empty()) std::cout << "Executed " << results.size() << " processor(s)\n";
 }
 } // namespace covac

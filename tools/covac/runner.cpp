@@ -125,11 +125,11 @@ void emit_node(std::ostream& out, const Decl& d, const string& container,
     };
     assign("name", d.name);
     assign("origin", d.origin());
-    if (record(d.kind) || d.kind == "alias" || d.kind == "function")
+    if (record(d.kind) || d.kind == Kind::Alias || d.kind == Kind::Function)
         assign("qualified", d.key());
-    if (d.kind == "alias") out << "          node.kind = ::cova::ClassKind::Alias;\n";
-    if (record(d.kind) || d.kind == "alias") {
-        if (d.kind == "struct")
+    if (d.kind == Kind::Alias) out << "          node.kind = ::cova::ClassKind::Alias;\n";
+    if (record(d.kind) || d.kind == Kind::Alias) {
+        if (d.kind == Kind::Struct)
             out << "          node.isStruct = true; node.kind = ::cova::ClassKind::Struct;\n";
         for (const auto& base : d.bases) {
             out << "          node.bases.emplace_back(" << literal(base.spelling) << ", "
@@ -164,8 +164,8 @@ void emit_node(std::ostream& out, const Decl& d, const string& container,
         };
         flag("isInline", d.is_inline);
         flag("isConstexpr", d.is_constexpr);
-        if (d.kind != "function") flag("isStatic", d.is_static);
-        if (d.kind == "field") {
+        if (d.kind != Kind::Function) flag("isStatic", d.is_static);
+        if (d.kind == Kind::Field) {
             emit_type("node.type", d.type);
             assign("initializer", d.initializer);
             assign("bitWidth", d.bit_width);
@@ -187,7 +187,7 @@ void emit_node(std::ostream& out, const Decl& d, const string& container,
             assign("noexceptExpression", d.noexcept_expression);
             flag("isDeleted", d.is_deleted);
             flag("isDefaulted", d.is_defaulted);
-            if (d.kind == "method") {
+            if (d.kind == Kind::Method) {
                 flag("isVirtual", d.is_virtual);
                 flag("isConst", d.is_const);
                 flag("isOverride", d.is_override);
@@ -226,17 +226,17 @@ void emit_snapshot(std::ostream& out, const Project& project) {
         out << "        project.sources->add(" << literal(source) << ");\n";
     }
     for (const auto& d : project.decls) {
-        if (d.kind == "function") {
+        if (d.kind == Kind::Function) {
             batch();
             emit_node(out, d, "project.functions");
         }
-        if (!record(d.kind) && d.kind != "alias") continue;
+        if (!record(d.kind) && d.kind != Kind::Alias) continue;
         batch();
         emit_node(out, d, "project.types");
         for (const auto& m : d.members) {
-            if (m.kind == "field" || m.kind == "method") {
+            if (m.kind == Kind::Field || m.kind == Kind::Method) {
                 batch();
-                emit_node(out, m, "project.types.back()." + m.kind + "s", d.key());
+                emit_node(out, m, "project.types.back()." + spelling(m.kind) + "s", d.key());
             }
         }
     }
@@ -266,7 +266,7 @@ string host_source(const Project& host) {
     std::map<string, vector<size_t>> symbols;
     for (size_t i = 0; i < host.decls.size(); ++i) {
         const auto& d = host.decls[i];
-        if (record(d.kind)) emit(d, d.kind + " " + d.name + ";");
+        if (record(d.kind)) emit(d, spelling(d.kind) + " " + d.name + ";");
         if (!d.name.empty()) symbols[d.name].push_back(i);
     }
     // Emit declarations before their uses, including aliases and helpers
@@ -277,14 +277,14 @@ string host_source(const Project& host) {
         visited[i] = true;
         const auto& d = host.decls[i];
         for (const auto& use : d.uses) {
-            const auto& word=use.id;
+            const auto& word=use.qualified.leaf();
             auto found = symbols.find(word);
             if (found == symbols.end() || word == d.name) continue;
             for (auto dep : found->second) self(self, dep);
         }
-        if (d.kind == "function" && !d.impl.empty())
+        if (d.kind == Kind::Function && !d.impl.empty())
             emit(d, "inline " + d.header);
-        else if (d.kind == "local" && d.header.empty())
+        else if (d.kind == Kind::Local && d.header.empty())
             emit(d, d.impl);
         else
             emit(d, d.header);
@@ -293,7 +293,7 @@ string host_source(const Project& host) {
     // Helper bodies are shared by the legacy wrapper translation units.
     for (const auto& d : host.decls) {
         if (!d.impl.empty() && !d.header.empty())
-            emit(d, d.kind == "local" ? d.impl : "inline " + d.impl);
+            emit(d, d.kind == Kind::Local ? d.impl : "inline " + d.impl);
     }
     return out.str();
 }

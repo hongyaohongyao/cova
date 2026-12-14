@@ -52,7 +52,9 @@ class Integration(DerivedCases, unittest.TestCase):
     def build_run(self, native=None, *, standard=20):
         native = native or self.cpp
         files = sorted((self.out / "src").rglob("*.cpp")) + sorted(native.glob("*.cpp"))
-        exe = self.tmp / "sample.exe"
+        # Avoid relinking a just-executed Windows image during multi-standard tests.
+        self.build_id = getattr(self, "build_id", 0) + 1
+        exe = self.tmp / f"sample-{standard}-{self.build_id}.exe"
         includes = [self.out / "include", native]
         if MS_DRIVER:
             args = ["/nologo", "/EHsc", f"/std:c++{max(14, standard)}", "/Fe:" + str(exe)]
@@ -1509,6 +1511,47 @@ struct Verify : cova::Processor {
         self.build_run()
         self.put("Local.cova", "#private_scope {\n#if(1)\n}\n#endif()\n")
         self.generate(error="conditional")
+
+    def test_structured_global_alias_with_trivia_and_shadowing(self):
+        self.put("Enemy.cova", "namespace engine { struct Enemy { int hp = 9; }; }")
+        self.put("Player.cova", """
+            namespace world::game {
+                namespace engine { struct Enemy { int shadow; }; }
+                using Original = ::engine /* scope */ :: Enemy;
+                using Target = Original;
+                struct Player { Target value; int read() const { return value.hp; } };
+            }""")
+        self.put("Inspect.cova", """struct Inspect : cova::Processor {
+            void process(cova::Context& ctx) override {
+                const auto* player = ctx.findClass("::world::game::Player");
+                const auto* enemy = ctx.findClass("engine::Enemy");
+                if (!enemy || !player || player->fields.at(0).type.declaration != enemy)
+                    ctx.error("incorrect global alias target");
+            }
+        };""", self.annotation)
+        self.put("main.cpp", """#include <Player.hpp>
+            int main() { return world::game::Player{}.read() != 9; }""")
+        self.generate("--allow-annotations")
+        self.build_run()
+
+    def test_structured_using_and_function_references(self):
+        self.put("Definitions.cova", """namespace lib {
+            struct Item { int value = 4; };
+            int read(Item obj) { return obj.value; }
+        }""")
+        self.put("Use.cova", """namespace app {
+            using ::lib /* trivia */ :: Item;
+            struct Run { Item obj; int run() { return ::lib /* trivia */ :: read(obj); } };
+        }""")
+        self.put("main.cpp", """#include <Use.hpp>
+            int main(){return app::Run{}.run()!=4;}""")
+        self.generate()
+        self.build_run()
+
+    def test_structured_include_rejects_prefixed_literals(self):
+        for bad in ['#include(u8"string")', '#include(L"vector")', '#include(R"(list)")']:
+            self.put("Bad.cova", bad)
+            self.generate(error="include")
 
     def test_post_processor_split_sees_generated_class_alias(self):
         self.put("Counter.cova", """#Generate struct Counter {

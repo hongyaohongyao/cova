@@ -747,6 +747,16 @@
           }
         ]
       },
+      "marker": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_marker",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -7657,6 +7667,10 @@
   {
     "type": "and_eq",
     "named": false
+  },
+  {
+    "type": "annotation_marker",
+    "named": true
   },
   {
     "type": "annotation_name",

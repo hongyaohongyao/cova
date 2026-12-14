@@ -1,5 +1,6 @@
 #pragma once
 #include "runner.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <set>
@@ -13,26 +14,89 @@ using std::string;
 using std::vector;
 using Strings = vector<string>;
 
-inline string qualify(const string& ns, const string& name) {
-    return ns.empty() ? name : ns + "::" + name;
-}
-// Use ordinary namespace blocks for both host programs and business code.
-// Even C++11 source may arrive here with a multi-part namespace after parsing.
-inline string namespace_block(const string& ns, const string& body) {
-    if (ns.empty()) return body + "\n";
-    string out;
-    size_t depth = 0;
-    for (size_t start = 0; start < ns.size();) {
-        const auto next = ns.find("::", start);
-        out += "namespace " + ns.substr(start, next - start) + " {\n";
-        ++depth;
-        if (next == string::npos) break;
-        start = next + 2;
+struct Name {
+    Strings parts;
+    bool global = false;
+    bool operator==(const Name &) const = default;
+    bool empty() const { return parts.empty(); }
+    bool single() const { return !global && parts.size() == 1; }
+    const string &leaf() const { return parts.back(); }
+    Name parent() const {
+        auto n = *this;
+        if (!n.empty())
+            n.parts.pop_back();
+        return n;
     }
-    return out + body + "\n" + string(depth, '}') + "\n";
+    Name child(const string &id) const {
+        auto n = *this;
+        n.parts.push_back(id);
+        return n;
+    }
+    Name append(const Name &tail) const {
+        if (tail.global)
+            return tail;
+        auto n = *this;
+        n.parts.insert(n.parts.end(), tail.parts.begin(), tail.parts.end());
+        return n;
+    }
+    bool encloses(const Name &other) const {
+        return parts.size() <= other.parts.size() &&
+               std::equal(parts.begin(), parts.end(), other.parts.begin());
+    }
+    string key(const string &sep = "::") const {
+        string out;
+        for (const auto &id : parts) {
+            if (!out.empty())
+                out += sep;
+            out += id;
+        }
+        return out;
+    }
+};
+inline string namespace_block(const Name &ns, const string &body) {
+    if (ns.empty())
+        return body + "\n";
+    string out;
+    for (auto &segment : ns.parts)
+        out += "namespace " + segment + " {\n";
+    return out + body + "\n" + string(ns.parts.size(), '}') + "\n";
 }
-inline bool record(const string& k) { return k == "class" || k == "struct"; }
-[[noreturn]] inline void error(const string& at, const string& msg) {
+enum class Kind {
+    Raw,
+    Class,
+    Struct,
+    Enum,
+    Alias,
+    TemplateType,
+    Template,
+    Method,
+    Function,
+    Variable,
+    Field,
+    Padding,
+    Forward,
+    Local,
+    Nested,
+    Directive,
+    Using,
+    Friend,
+    Macro,
+    Skip
+};
+inline bool record(Kind k) {
+    return k == Kind::Class || k == Kind::Struct;
+}
+inline bool type_symbol(Kind k) {
+    return record(k) || k == Kind::Alias || k == Kind::Enum || k == Kind::TemplateType;
+}
+inline const string &spelling(Kind k) {
+    static const string names[] = {"raw",           "class",    "struct",  "enum",     "alias",
+                                   "template_type", "template", "method",  "function", "variable",
+                                   "field",         "padding",  "forward", "local",    "nested_definition",
+                                   "directive",     "using",    "friend",  "macro",    "skip"};
+    return names[static_cast<size_t>(k)];
+}
+[[noreturn]] inline void error(const string &at, const string &msg) {
     throw std::runtime_error(at + ": " + msg);
 }
 
@@ -51,14 +115,16 @@ struct Attribute {
 struct TypeSpec {
     // The first cv pair belongs to the named object. Each top-level '*'
     // starts a separate pair, in the same order as the source tokens.
-    struct Cv { bool is_const = false, is_volatile = false; };
+    struct Cv {
+        bool is_const = false, is_volatile = false;
+    };
     Cv object;
     vector<Cv> pointers;
     enum class Ref { none, lvalue, rvalue } reference = Ref::none;
     Strings array_dimensions;
     bool is_partial = false;
     string spelling, name;
-    string id;        // Simple lookup key, empty for complex type expressions.
+    Name id;          // CST name segments. Complex type expressions have no direct lookup key.
     string qualified; // Canonical Cova declaration name, when resolved.
 };
 struct BaseSpec : TypeSpec {
@@ -69,8 +135,10 @@ struct ParameterSpec {
     string name, default_value;
     TypeSpec type;
 };
-struct Decl {
-    string ns, name, kind, access, initializer;
+struct Subject {
+    Name ns;
+    Kind kind = Kind::Raw;
+    string name, access, initializer;
     TypeSpec type; // Field type or callable result, empty for constructors and destructors.
     vector<ParameterSpec> parameters;
     bool is_static = false, is_virtual = false, is_const = false;
@@ -80,7 +148,7 @@ struct Decl {
     bool is_pure_virtual = false, is_deleted = false, is_defaulted = false;
     bool is_lvalue_qualified = false, is_rvalue_qualified = false;
     string noexcept_expression, explicit_expression, bit_width;
-    string alias_target;
+    Name alias_target;
     // The SDK sees the original declaration and signature before output is split.
     struct Definition {
         enum class Kind { none, callable, global, internal, constant } kind = Kind::none;
@@ -89,6 +157,7 @@ struct Decl {
         bool trailing = false;
     } definition;
     bool has_default_argument = false;
+    bool replay_directive = false;
     string header, impl; // For records header is the text preceding the opening brace.
     string file;
     size_t source_file_id = 0;
@@ -97,23 +166,26 @@ struct Decl {
     int line = 1;
     size_t unit = 0;
     struct Reference {
-        string id, qualified;
+        Name qualified;
         bool implementation, body, pointer, template_argument, smart_pointer, call, scope;
     };
     vector<Reference> uses;
     vector<Attribute> attrs;
     vector<BaseSpec> bases;
-    size_t source_id = 0; // Local to the processor snapshot, including individual overloads.
+    size_t source_id = 0;              // Local to the processor snapshot, including individual overloads.
     size_t body_offset = string::npos; // Opening brace in impl, or header for inline functions.
     struct {
         Strings before, after, start, end;
     } inserts;
-    vector<Decl> members;
-    string key() const { return qualify(ns, name); }
+    vector<Subject> members;
+    string key() const { return ns.child(name).key(); }
     string origin() const { return file + ":" + std::to_string(line); }
 };
+using Decl = Subject;
 struct Import {
-    string ns, code, target;
+    Name ns;
+    string code;
+    Name target;
     bool wildcard;
     size_t before = string::npos; // Next declaration in the original unit.
 };
@@ -133,32 +205,26 @@ struct HostRegistry {
     };
     vector<Entry> processors;
 };
-inline constexpr const char* named_entry = "processor-units.cxx";
+inline constexpr const char *named_entry = "processor-units.cxx";
 enum class Input { business, host, generated };
 struct Project {
     HostRegistry registry;
     vector<Unit> units;
     vector<Decl> decls;
-    vector<string> sources; // Original and generated Cova input buffers.
+    vector<string> sources;            // Original and generated Cova input buffers.
     std::map<string, Strings> bundles; // CMake entry -> virtual unit stems
-    std::map<string, size_t> named; // Cova-managed types only
+    std::map<string, size_t> named;    // Cova-managed types only
     std::set<string> namespaces;
     void index_types(size_t first, Input input);
-    string import_target(const Import& u) const;
-    string lookup_symbol(const string& id, const Decl& scope,
-                         const std::map<string, size_t>& symbols) const;
-    string lookup_type(const string& id, const Decl& scope) const {
-        return lookup_symbol(id, scope, named);
-    }
+    Name import_target(const Import &u) const;
+    string lookup_symbol(const Name &id, const Decl &scope, const std::map<string, size_t> &symbols) const;
+    string lookup_type(const Name &id, const Decl &scope) const { return lookup_symbol(id, scope, named); }
     void resolve_types();
 };
-inline string parent_scope(const string& ns) {
-    const auto pos = ns.rfind("::");
-    return pos == string::npos ? "" : ns.substr(0, pos);
-}
-string read_file(const fs::path&);
-void parse_source(Project&, size_t, const string&, const string&, Input, string ns = {}, const string& owner = "");
-void annotate(Project&, const Project& host, const Options&);
-void split_definitions(Project&);
-void generate(const Project&, const Options&);
+string read_file(const fs::path &);
+void parse_source(Project &, size_t, const string &, const string &, Input, Name ns = {},
+                  const string &owner = "");
+void annotate(Project &, const Project &host, const Options &);
+void split_definitions(Project &);
+
 } // namespace covac

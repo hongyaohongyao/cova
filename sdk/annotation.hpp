@@ -346,11 +346,12 @@ struct Snapshot {
         }
         for (auto& fn : functions) fn.sourceManager = sources.get();
         index_.clear();
-        index_.reserve(types.size());
+        index_.reserve(2 * types.size());
         for (std::size_t i = 0; i < types.size(); ++i) {
             const auto& name = types[i].qualified;
             if (!name.empty() && !index_.emplace(name, i).second)
                 throw std::runtime_error("duplicate class " + name);
+            if (!name.empty()) index_.emplace("::" + name, i);
         }
         for (auto& cls : types) {
             for (auto& base : cls.bases) link(base);
@@ -363,7 +364,7 @@ struct Snapshot {
 
     const Class* findClass(const std::string& name) const {
         if (name.empty()) return nullptr;
-        const auto it = name.compare(0, 2, "::") == 0 ? index_.find(name.substr(2)) : index_.find(name);
+        const auto it = index_.find(name);
         return it == index_.end() ? nullptr : &types.at(it->second);
     }
 

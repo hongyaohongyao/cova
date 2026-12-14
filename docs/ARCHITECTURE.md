@@ -44,6 +44,23 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 
 Generated text can be inspected under the build tree. A Processor submitting `insertCpp()` raw fragments is responsible for ensuring they form valid C++ and have the necessary includes; raw fragments do not acquire special language semantics.
 
+## Adding a rule
+
+| Responsibility | Registration point | Input |
+| --- | --- | --- |
+| Map grammar symbols to Cova roles | [schema.hpp](../tools/covac/schema.hpp) | Tree-sitter symbol IDs, bound once per grammar |
+| Project a declaration or a reference | [SubjectMapper](../tools/covac/subjects.cpp) | A role and CST fields, including the declarator chain |
+| Expand a built-in annotation | [builtins.cpp](../tools/covac/builtins.cpp) | Annotation nodes in source order |
+| Add a project-specific annotation | [Processor SDK](../sdk/annotation.hpp) | An immutable project snapshot |
+| Register a compiler pass | [pipeline.cpp](../tools/covac/pipeline.cpp) | A typed compilation context |
+| Plan dependencies, render or write files | [generator.cpp](../tools/covac/generator.cpp) | Subject references, unit plans and rendered files respectively |
+
+The compiler schedules internal processors statically. Application processors continue to use the SDK and do not need to link against Tree-sitter.
+
+A [Subject](../tools/covac/project.hpp) carries a typed declaration kind. Its references, alias targets and imports carry a Name with a global flag and ordered identifier segments. For example, `::lib /* comment */ :: Item` has segments `lib` and `Item` and starts at global scope. Resolution walks parent scopes by removing a segment. Strings are produced for symbol table keys, SDK display and output. The original source buffers preserve spelling and comments independently.
+
+Node forms describe syntax. Lexical terminals such as the primitive type `void` and the number `0` are classified by exact token value where the grammar supplies no finer node. Do not infer scopes from the spelling of an expression or recover declarators by scanning output strings. Add a grammar field if a new rule needs an unavailable syntax boundary.
+
 ## Type metadata boundaries
 
 Cova tracks useful source-level information and basic declaration relationships. It does **not** fully reproduce Clang's type system or implement full C++ template instantiation, overload resolution, constexpr evaluation or arbitrary declarator parsing.

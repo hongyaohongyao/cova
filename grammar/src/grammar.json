@@ -11846,6 +11846,14 @@
         "members": [
           {
             "type": "FIELD",
+            "name": "marker",
+            "content": {
+              "type": "SYMBOL",
+              "name": "annotation_marker"
+            }
+          },
+          {
+            "type": "FIELD",
             "name": "name",
             "content": {
               "type": "SYMBOL",
@@ -18333,14 +18341,25 @@
         ]
       }
     },
-    "annotation_name": {
+    "annotation_marker": {
       "type": "TOKEN",
       "content": {
         "type": "PREC",
         "value": 10,
         "content": {
           "type": "PATTERN",
-          "value": "#(::)?[a-zA-Z_]\\w*(::[a-zA-Z_]\\w*)*"
+          "value": "#(::)?"
+        }
+      }
+    },
+    "annotation_name": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 10,
+        "content": {
+          "type": "PATTERN",
+          "value": "[a-zA-Z_]\\w*(::[a-zA-Z_]\\w*)*"
         }
       }
     }

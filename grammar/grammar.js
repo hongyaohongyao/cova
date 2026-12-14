@@ -16,9 +16,11 @@ module.exports = grammar(CPP, {
     _field_declaration_list_item: ($, base) => choice(...items(base), $.annotation),
     annotation_block: $ => prec(2, seq(field('annotation', $.annotation), field('body', $.declaration_list))),
     annotation: $ => prec.right(seq(
+      field('marker', $.annotation_marker),
       field('name', $.annotation_name),
       optional(field('arguments', $.argument_list))
     )),
-    annotation_name: $ => token(prec(10, /#(::)?[a-zA-Z_]\w*(::[a-zA-Z_]\w*)*/)),
+    annotation_marker: _ => token(prec(10, /#(::)?/)),
+    annotation_name: _ => token.immediate(prec(10, /[a-zA-Z_]\w*(::[a-zA-Z_]\w*)*/)),
   }
 });

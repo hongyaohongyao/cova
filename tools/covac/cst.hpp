@@ -43,7 +43,7 @@ inline Node field(Node n, View name) {
 inline Symbol symbol(View name) {
     return ts_language_symbol_for_name(tree_sitter_cova(), name.data(), uint32_t(name.size()), true);
 }
-struct Subject {
+struct Attachment {
     Node node;
     vector<Node> attributes;
 };
@@ -56,9 +56,9 @@ struct Edit {
 class Context {
   public:
     Tree syntax;
-    vector<Subject> subjects;
+    vector<Attachment> subjects;
     vector<Node> tags;
-    std::set<size_t> public_includes;
+    std::set<size_t> public_includes, directives;
     // Actions run when the corresponding declaration has been materialized.
     std::map<size_t, vector<std::function<void(Decl &)>>> actions;
     vector<Edit> edits;
@@ -85,10 +85,7 @@ class Context {
         }
         return out.append(syntax.source, previous);
     }
-    string name(Node n) const {
-        auto key = syntax.text(field(n, "name")).substr(1);
-        return string(key.starts_with("::") ? key.substr(2) : key);
-    }
+    string name(Node n) const { return string(syntax.text(field(n, "name"))); }
     void collect(Node n) {
         if (ts_node_is_error(n) || ts_node_is_missing(n))
             error(syntax.where(n), "invalid Cova syntax near " + string(syntax.text(n).substr(0, 48)));

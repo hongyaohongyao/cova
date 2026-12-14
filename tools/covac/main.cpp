@@ -1,4 +1,4 @@
-#include "project.hpp"
+#include "pipeline.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -191,11 +191,7 @@ int start(int argc, char** argv) {
         const auto text = source_text(path);
         parse_source(p, p.units.size()-1, text, path.generic_string(), Input::business);
     }
-    split_definitions(host);
-    p.resolve_types();
-    annotate(p, host, opt);
-    split_definitions(p);
-    generate(p, opt);
+    compile_project({p,host,opt});
     return 0;
 }
 } // namespace covac

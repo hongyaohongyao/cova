@@ -56,7 +56,7 @@ else()
     if(MSVC)
         target_compile_options(cova_syntax PRIVATE /bigobj /utf-8)
     endif()
-    add_executable(covac tools/covac/main.cpp tools/covac/builtins.cpp tools/covac/subjects.cpp tools/covac/split.cpp tools/covac/annotation.cpp
+    add_executable(covac tools/covac/main.cpp tools/covac/pipeline.cpp tools/covac/builtins.cpp tools/covac/subjects.cpp tools/covac/split.cpp tools/covac/annotation.cpp
                          tools/covac/runner.cpp tools/covac/resolution.cpp tools/covac/generator.cpp)
     target_compile_features(covac PRIVATE cxx_std_20)
     set_target_properties(covac PROPERTIES CXX_EXTENSIONS OFF)

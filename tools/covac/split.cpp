@@ -6,30 +6,30 @@ namespace {
 void split(Decl &d, const Decl *owner) {
     for (auto &member : d.members)
         split(member, &d);
-    using Kind = Decl::Definition::Kind;
+    using Placement = Decl::Definition::Kind;
     auto def = std::move(d.definition);
     switch (def.kind) {
-    case Kind::none:
+    case Placement::none:
         return;
-    case Kind::internal:
+    case Placement::internal:
         d.impl = std::move(d.header);
         d.header.clear();
         return;
-    case Kind::constant:
+    case Placement::constant:
         d.header = "#if defined(__cpp_inline_variables)\ninline\n#endif\n" + d.header;
         return;
-    case Kind::global:
+    case Placement::global:
         d.impl = std::move(d.header);
         d.header = "extern " + def.declarator;
         return;
-    case Kind::callable:
+    case Placement::callable:
         break;
     }
     // Nested names may also have been introduced by an annotation processor.
-    if (owner && def.nested_type != string::npos && !d.type.id.empty() &&
+    if (owner && def.nested_type != string::npos && d.type.id.single() &&
         std::any_of(owner->members.begin(), owner->members.end(), [&](const Decl &m) {
-            return m.name == d.type.id &&
-                   (record(m.kind) || m.kind == "enum" || m.kind == "alias" || m.kind == "forward");
+            return m.name == d.type.id.leaf() &&
+                   (record(m.kind) || m.kind == Kind::Enum || m.kind == Kind::Alias || m.kind == Kind::Forward);
         }))
         def.result.insert(def.nested_type, def.scope + "::");
     if (!def.result.empty())

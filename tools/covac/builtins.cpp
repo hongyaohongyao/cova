@@ -7,12 +7,16 @@ void include(Context &c, Node n) {
     if (ts_node_is_null(args) || ts_node_named_child_count(args) != 1)
         error(c.syntax.where(n), "expected #include(\"path\")");
     auto literal = ts_node_named_child(args, 0);
-    auto path = c.syntax.text(literal);
-    if (ts_node_symbol(literal) != symbol("string_literal") || path.size() < 3 || path.front() != '"' ||
-        path.back() != '"' || path.substr(1, path.size() - 2).find_first_of("\r\n\"<>\\") != View::npos)
+    if (ts_node_symbol(literal) != symbol("string_literal") || ts_node_named_child_count(literal) != 1 ||
+        ts_node_symbol(ts_node_named_child(literal, 0)) != symbol("string_content") ||
+        View(ts_node_type(ts_node_child(literal, 0))) != R"(")")
+        error(c.syntax.where(n), "expected a plain include path");
+    const auto path = c.syntax.text(ts_node_named_child(literal, 0));
+    if (path.empty() || path.find_first_of("\r\n<>") != View::npos)
         error(c.syntax.where(n), "expected a nonempty literal include path using /");
+    c.directives.insert(ts_node_start_byte(n));
     c.public_includes.insert(ts_node_start_byte(n));
-    c.replace(n, "#include <" + string(path.substr(1, path.size() - 2)) + ">");
+    c.replace(n, "#include <" + string(path) + ">");
 }
 void private_scope(Context &c, Node n) {
     if (ts_node_symbol(ts_node_parent(n)) != symbol("annotation_block") ||
@@ -40,11 +44,10 @@ struct Processors {
         const bool empty = pos == Position::fallback || pos == Position::close;
         if (ts_node_is_null(args) || ts_node_named_child_count(args) != (empty ? 0u : 1u))
             error(c.syntax.where(n), "wrong arguments for #" + c.name(n));
-        auto value = c.syntax.text(args);
-        value.remove_prefix(1);
-        value.remove_suffix(1);
+        auto value = empty ? View{} : c.syntax.text(ts_node_named_child(args, 0));
         if (value.find_first_of("\r\n") != View::npos)
             error(c.syntax.where(n), "expected a single line condition");
+        c.directives.insert(ts_node_start_byte(n));
         auto parent = ts_node_parent(n);
         if (pos == Position::open)
             stack.push_back({parent});
@@ -70,7 +73,7 @@ struct Processors {
         rules["else"] = [this](Node n) { conditional(n, Position::fallback); };
         rules["endif"] = [this](Node n) { conditional(n, Position::close); };
     }
-    Subject &subject(Node tag) {
+    Attachment &subject(Node tag) {
         auto target = ts_node_next_named_sibling(tag);
         while (!ts_node_is_null(target) &&
                (ts_node_is_extra(target) || ts_node_symbol(target) == symbol("annotation")))
