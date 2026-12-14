@@ -127,8 +127,14 @@ class Context {
     static void reject(Context &c, Node n) {
         error(c.syntax.where(n), "native preprocessor input is not Cova syntax");
     }
+    // Grammar extensions in argument lists are only legal within an annotation.
+    static void operand(Context &c, Node n) {
+        if (c.tags.empty() || ts_node_end_byte(c.tags.back()) < ts_node_end_byte(n))
+            error(c.syntax.where(n), "expected annotation context");
+    }
     static void annotation(Context &c, Node n) { c.tags.push_back(n); }
     inline static const std::map<Symbol, Handler> collectors{{symbol("annotation"), annotation},
+                                                             {symbol("annotation_operand"), operand},
                                                              {symbol("declaration"), declaration},
                                                              {symbol("field_declaration"), declaration},
                                                              {symbol("function_definition"), subject},

@@ -2087,11 +2087,62 @@ struct Verify : cova::Processor<Verify> {
         self.build_run()
 
     def test_object_macro_rejection(self):
-        for bad in ("#define() {}", "#define(F(x), x) {}", "#define(X, 1+1) {}", "#define(X, 1, 2) {}",
+        for bad in ("#define() {}", "#define(F(x,x), x) {}", "#define(F(x), resolve(#y)) {}", "#define(F(42), x) {}", "#define(F(x)) {}", "#undef(F(x))", "void f(){g(#x);}", "#define(X, 1+1) {}", "#define(X, 1, 2) {}",
                     "#undef(X, 1)", "#undef(123)", "#define(X)", "#undef(X) {}"):
             with self.subTest(bad=bad):
                 self.put("Bad.cova", bad)
                 self.generate(error="expected|invalid cova syntax")
+
+    def test_member_pointer_alias_and_abi_tokens(self):
+        self.put("Member.cova", "template<class Owner, class T> using MemberOf = T Owner::*;")
+        self.put("Api.cova", """
+            #include("Member.hpp")
+            struct Foo { int x; int get() const { return x; } };
+            #define(CALL) { #define(RETURN_TYPE, int CALL) {
+                RETURN_TYPE read(Foo f) {
+                    MemberOf<Foo, int> data = &Foo::x;
+                    MemberOf<Foo, int() const> method = &Foo::get;
+                    return f.*data + (f.*method)(); }
+                }
+            }
+        """)
+        self.put("main.cpp", """#include <Api.hpp>
+            int main(){return read(Foo{2})!=4;}""")
+        self.generate()
+        self.build_run()
+
+    def test_scoped_function_macro(self):
+        self.put("Api.cova", """
+            #private_scope {
+                int actual(int x){return x + 1;}
+                auto resolve(const char* name) -> int (*)(int) {
+                    return name[0]=='a' ? &actual : nullptr;
+                }
+            }
+            #define(BOX3D_FUNCTION(name), resolve(#name)) {
+                int dynamic_call() { return BOX3D_FUNCTION(actual)(1); }
+            }
+            #define(BOX3D_FUNCTION(name), (&::name)) {
+                int static_call() { return BOX3D_FUNCTION(actual)(2); }
+            }
+            #define(ADD(x, y), ((x)+(y))) {
+                int add() { return ADD(3,4); }
+            }
+            #define(TEXT(name), #name) {
+                const char* text() { return TEXT(hello); }
+            }
+        """)
+        self.put("main.cpp", """#include <Api.hpp>
+            #if defined(BOX3D_FUNCTION) || defined(ADD) || defined(TEXT)
+            #error leaked
+            #endif
+            int main(){return dynamic_call()!=2 || static_call()!=3 || add()!=7 || *text()!='h';}""")
+        self.generate()
+        for f in ('include/Api.hpp','src/Api.cpp'):
+            data=(self.out/f).read_text()
+            self.assertIn('#define BOX3D_FUNCTION(name) resolve(#name)',data)
+            self.assertEqual(data.count('#undef BOX3D_FUNCTION'),2)
+        self.build_run()
 
     def test_object_macro_host(self):
         self.put("Inspect.cpp", """struct Inspect : cova::Processor<Inspect> {

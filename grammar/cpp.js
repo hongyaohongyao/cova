@@ -14,6 +14,12 @@ module.exports = grammar(CPP, {
         prec.dynamic(1, $.delete_method_clause),
       )),
     }),
+    // Abstract member pointers in type aliases, including T Owner::*.
+    abstract_pointer_declarator: ($, base) => choice(base, prec.right(seq(
+      field('scope', choice($._namespace_identifier, $.template_type)),
+      '::', '*', repeat($.type_qualifier),
+      field('declarator', optional($._abstract_declarator)),
+    ))),
     pointer_field_declarator: ($, base) => choice(
       base,
       prec.dynamic(1, prec.right(seq(

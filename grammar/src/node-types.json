@@ -625,6 +625,20 @@
             "named": true
           }
         ]
+      },
+      "scope": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "namespace_identifier",
+            "named": true
+          },
+          {
+            "type": "template_type",
+            "named": true
+          }
+        ]
       }
     },
     "children": {
@@ -804,6 +818,41 @@
     }
   },
   {
+    "type": "annotation_operand",
+    "named": true,
+    "fields": {
+      "parameter": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "annotation_tokens",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "primitive_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "argument_list",
     "named": true,
     "fields": {},
@@ -811,6 +860,14 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation_operand",
+          "named": true
+        },
+        {
+          "type": "annotation_tokens",
+          "named": true
+        },
         {
           "type": "compound_statement",
           "named": true
@@ -7262,6 +7319,10 @@
   },
   {
     "type": "\"\"",
+    "named": false
+  },
+  {
+    "type": "#",
     "named": false
   },
   {

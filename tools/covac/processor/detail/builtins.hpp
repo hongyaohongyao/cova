@@ -51,38 +51,63 @@ struct PackProcessor final : Processor<PackProcessor> {
         }
     }
 };
-struct ObjectMacroProcessor final : Processor<ObjectMacroProcessor> {
+struct MacroProcessor final : Processor<MacroProcessor> {
     static AnnotationRole covaAnnotationRole(const std::string &name) {
         return supports(name) ? AnnotationRole::Syntax : AnnotationRole::Attribute;
     }
     static bool supports(const std::string &name) {
         return name == "define" || name == "undef";
     }
+    static void validate(Context &ctx, CstNode node, const std::set<std::string> &parameters) {
+        if (node.type() == "annotation_operand" && !parameters.count(node.field("parameter").text()))
+            ctx.error(node, "expected a declared macro parameter after #");
+        for (auto child : node.children(true))
+            validate(ctx, child, parameters);
+    }
     void process(Context &ctx) override {
         static const std::set<std::string> values = {
-            "identifier", "number_literal", "string_literal", "char_literal", "true", "false", "null"
+            "identifier", "number_literal", "string_literal", "char_literal", "true", "false", "null", "annotation_tokens"
         };
         for (auto tag : ctx.annotations()) {
-            auto name = tag.field("name").text();
-            if (!supports(name))
+            const auto name = tag.field("name").text();
+            const auto args = tag.arguments();
+            if (!supports(name)) {
+                for (auto arg : args) validate(ctx, arg, {});
                 continue;
-            auto args = tag.arguments();
+            }
             auto subject = tag.subject();
             if ((name == "define" && (!subject || (subject.type() != "annotation_block" &&
                     subject.type() != "class_specifier" && subject.type() != "struct_specifier"))) ||
                 (name == "undef" && tag.parent().type() == "annotation_block") || args.empty() ||
-                args.size() > (name == "define" ? 2u : 1u) || args.front().type() != "identifier")
-                ctx.error(tag, "expected #define(NAME) {...}, #define(NAME, value) {...} or #undef(NAME)");
-            auto code = "#" + name + " " + args.front().text();
+                args.size() > (name == "define" ? 2u : 1u))
+                ctx.error(tag, "expected #define(NAME[, value]) {...} or #undef(NAME)");
+            const auto head = args.front();
+            const bool function = head.type() == "call_expression";
+            const auto id = function ? head.field("function") : head;
+            if (!id || id.type() != "identifier" || (function && (name != "define" || args.size() != 2)))
+                ctx.error(tag, "expected a macro name or a function macro with a replacement");
+            std::string code = "#" + name + " " + id.text();
+            std::set<std::string> parameters;
+            if (function) {
+                code += "(";
+                for (auto param : head.arguments()) {
+                    if (param.type() != "identifier" || !parameters.insert(param.text()).second)
+                        ctx.error(tag, "expected distinct macro parameter names");
+                    if (parameters.size() > 1) code += ", ";
+                    code += param.text();
+                }
+                code += ")";
+            }
             if (args.size() == 2) {
-                if (!values.count(args.back().type()))
+                if (!function && !values.count(args.back().type()))
                     ctx.error(tag, "expected a literal or identifier as macro value");
+                validate(ctx, args.back(), parameters);
                 code += " " + args.back().text();
             }
             if (code.find_first_of("\r\n") != std::string::npos)
                 ctx.error(tag, "expected a single line macro");
             if (name == "define")
-                ctx.wrap(tag, code, "#undef " + args.front().text());
+                ctx.wrap(tag, code, "#undef " + id.text());
             else
                 ctx.directive(tag, "\n" + code + "\n");
         }
@@ -92,11 +117,11 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
     static AnnotationRole covaAnnotationRole(const std::string &name) {
         return positions().count(name) ? AnnotationRole::Alternatives : AnnotationRole::Attribute;
     }
-    enum Position { open, alternate, fallback, close, forbidden };
+    enum Position { open, alternate, fallback, forbidden };
     static const std::map<std::string, Position> &positions() {
         static const std::map<std::string, Position> table = {
             {"if", open},          {"ifdef", open},      {"ifndef", open},       {"elif", alternate},
-            {"else", fallback},    {"endif", close},
+            {"else", fallback},    {"endif", forbidden},
             {"pragma", forbidden}, {"error", forbidden}, {"warning", forbidden}, {"line", forbidden}};
         return table;
     }
@@ -108,7 +133,7 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
             if (rule == positions().end())
                 continue;
             auto pos = rule->second;
-            if (pos == forbidden || pos == close)
+            if (pos == forbidden)
                 ctx.error(tag, "unsupported directive #" + name);
             auto args = tag.arguments();
             if (args.size() != (pos == fallback ? 0u : 1u))

@@ -92,7 +92,7 @@ struct Data { std::uint32_t id; };
 
 `#private_scope` is built in and does not require annotation execution.
 
-### Scoped object macros · 块级对象宏
+### Scoped macros · 块级对象宏与函数宏
 
 ```cpp
 #define(API_VERSION, 2) {
@@ -112,7 +112,18 @@ struct Data { std::uint32_t id; };
 }
 ```
 
-`#define(NAME) { ... }` 定义无值宏。`#define(NAME, value) { ... }` 接受单个标识符、数值、字符、普通字符串或布尔字面量。函数宏、表达式和无块的定义会报错。
+`#define(NAME) { ... }` 定义无值宏。`#define(NAME, value) { ... }` 接受单个标识符、数值、字符、普通字符串或布尔字面量。也可使用两个连续的类型或修饰标记，例如 `#define(FT_CALLBACK_VOID, void CALLBACK) { ... }`。对象宏不接受复合表达式。所有定义都需要一个作用块。
+
+```cpp
+#define(BOX3D_FUNCTION(name), resolve(#name)) {
+    auto lookup() { return BOX3D_FUNCTION(b3World_Step); }
+}
+#define(ADD(x, y), ((x) + (y))) {
+    int sum() { return ADD(1, 2); }
+}
+```
+
+函数宏的形参必须是互不重复的标识符，替换内容为单行表达式。可以直接写 `#name` 或将其作为函数实参。covac 核对形参后生成 `#define BOX3D_FUNCTION(name) resolve(#name)`，由 C++ 预处理器将示例调用展开为 `resolve("b3World_Step")`。不支持可变参数和 `##` 拼接。
 
 Processor 在块前生成 `#define`，块后生成对应的 `#undef`。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留宏边界。私有块只写入实现文件。退出时不恢复同名宏的旧值，外部可能已定义时请用 `#ifndef` 保护。单独的 `#undef(NAME)` 用于清理外部头引入的宏。
 
