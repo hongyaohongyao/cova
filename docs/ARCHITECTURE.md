@@ -39,9 +39,9 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 
 1. **Parse each Cova buffer once** with Tree-sitter. Collect CST subjects, their source ranges and attached annotations. Generated member fragments use a class context.
 2. **Build the immutable SDK snapshot** from CST subjects and source buffers. Bind typed user arguments to declarations. Keep syntax annotations in the CST so paths and conditional expressions are never evaluated as host C++ arguments.
-3. **Run one processor round**. The project compiler invokes the built-in and project processors sequentially on the same snapshot with separate patch buffers. After all invocations succeed, merge syntax edits, refresh affected declarations from the retained trees, then merge SDK insertions and generated units. No processor sees another processor’s output in this round.
-4. **Split definitions** after the changes have been applied. Compose implementation signatures from CST fragments and resolve class-local result types against the updated member lists.
-5. **Resolve dependencies and emit C++**. Resolve structural references and imports, sort definitions, then emit public and forward headers, implementation files and internal type headers.
+3. **Run one processor round**. The project compiler invokes the built-in and project processors sequentially on the same snapshot with separate patch buffers. After all invocations succeed, merge syntax edits, bind wrappers and directives to existing subjects, then merge SDK insertions and generated units. No processor sees another processor’s output in this round.
+4. **Split definitions** after the changes have been applied. Record which projections each subject participates in and resolve class-local result types against the updated member lists.
+5. **Resolve dependencies and emit C++**. Resolve structural references and imports, sort definitions, then assemble signatures and bodies from source ranges and emit public and forward headers, implementation files and internal type headers.
 6. **Compile and link** generated and handwritten C++ with the native toolchain. Processor objects stay on the host.
 
 Subject scopes retain their parent and wrap layers independently of the declaration indexes used for lookup. Both outputs project these same origins. A record owns its members in the declaration projection and becomes an anonymous, brace-free container in the implementation projection. Connected siblings are pruned together. Wrappers are ordered by source offset, so the order of processor registration does not determine nesting. Retained inline bodies and implementation-only source slices use the same layers at their CST boundaries. No processor runs during projection.
@@ -52,10 +52,11 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 
 [Compiler.cpp](../tools/covac/Compiler.cpp) shows the phase order. Trace a method through these boundaries:
 
-- [SubjectBuilder](../tools/covac/syntax/SubjectBuilder.hpp) maps the CST to a subject. [Declarations](../tools/covac/syntax/Declarations.hpp) captures source fragments and consults [Placement](../tools/covac/split/Placement.hpp) to decide whether the body can move.
+- [SubjectBuilder](../tools/covac/syntax/SubjectBuilder.hpp) maps the CST to a subject. [Declarations](../tools/covac/syntax/Declarations.hpp) captures byte ranges and consults [Placement](../tools/covac/split/Placement.hpp) to decide whether the body can move.
 - The compiler owns the editable project. Each processor receives a read-only [snapshot](../tools/covac/processor/model/Snapshot.hpp). Both use the same [type fields](../tools/covac/processor/model/TypeData.hpp) and [patch format](../tools/covac/processor/detail/patch.hpp). Only [Apply](../tools/covac/processor/Apply.cpp) merges host changes into the project.
-- [Parser](../tools/covac/syntax/Parser.cpp) rebuilds subjects affected by syntax edits from the retained CST. It reuses untouched units, updates import offsets and rebuilds lookup indexes. Final type resolution sees newly inserted members.
-- [Splitter](../tools/covac/split/Splitter.cpp) composes the method signature. [Planner](../tools/covac/dependency/Planner.cpp) determines what each output needs. [Projection](../tools/covac/emit/Projection.cpp) retains class wrappers around the method even when the class itself has no implementation text.
+- [Parser](../tools/covac/syntax/Parser.cpp) binds edits to original byte coordinates in [SourceDocument](../tools/covac/model/SourceRange.hpp). Source buffers outlive the CST. Existing declarations keep their indexes, including skipped directive slots. Only new Cova fragments need another parse. Final type resolution sees newly inserted members.
+- [Projection](../tools/covac/emit/Projection.cpp) reads ranges with their ordered edits and assembles output text. SDK strings such as method signatures are read separately for the pre-edit snapshot. They are never used as the generated C++.
+- [Splitter](../tools/covac/split/Splitter.cpp) marks nested return types that require qualification. [Planner](../tools/covac/dependency/Planner.cpp) determines what each output needs. [Projection](../tools/covac/emit/Projection.cpp) retains class wrappers around the method even when the class itself has no implementation text.
 
 ## Adding a rule
 

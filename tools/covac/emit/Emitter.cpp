@@ -27,7 +27,7 @@ struct Emitter {
         auto name = p.import_target(imp);
         if (imp.wildcard && p.namespaces.count(name.key()))
             text += namespace_block(name, {});
-        return text + namespace_block(imp.ns, imp.code);
+        return text + namespace_block(imp.ns, imp.code.read());
     }
     string imports(size_t unit) const {
         string text;
@@ -59,24 +59,26 @@ struct Emitter {
         std::map<size_t, string> in_place;
         for (auto i : plan.inline_imports) {
             const auto &imp = unit.imports[i];
-            in_place[imp.before] += import_text(imp);
+            auto pos = imp.before;
+            while (pos < p.decls.size() && p.decls[pos].unit == u && p.decls[pos].kind == Kind::Skip) ++pos;
+            in_place[pos] += import_text(imp);
         }
         if (!unit.includes.empty()) {
             string preamble = guard;
             for (const auto &directive : unit.includes)
-                preamble += directive + "\n";
+                preamble += (directive.raw ? directive.range.read() : namespace_block(directive.ns, directive.range.read())) + "\n";
             outputs["include/" + unit.rel + ".includes.hpp"] = preamble;
         }
         string fwd = guard, api, local, bodies, private_code;
         private_code += deps(plan.hidden, u, false);
         for (const auto &block : unit.implementation_preamble)
-            private_code += block + "\n";
+            private_code += namespace_block(block.ns, block.range.read(!block.raw)) + "\n";
         bool implementation = private_code.find_first_not_of(" \t\r\n") != string::npos;
         for (auto i : indices) {
             const auto &d = p.decls[i];
             if (d.kind == Kind::Nested) {
 
-                local += namespace_block(d.ns, line_directive(d) + d.impl);
+                local += namespace_block(d.ns, line_directive(d) + function_text(d, true));
             }
         }
         if (!ordered)
@@ -96,11 +98,11 @@ struct Emitter {
             }
             if (d.kind == Kind::Nested) continue;
             if (d.kind == Kind::Forward && !ordered) {
-                fwd += namespace_block(d.ns, d.header);
+                fwd += namespace_block(d.ns, header_text(d));
                 continue;
             }
             if (d.kind == Kind::Directive) {
-                header += d.header + "\n";
+                header += header_text(d) + "\n";
             } else if (d.kind != Kind::Block) {
                 if (record(d.kind) && !ordered)
                     fwd += forward(d);
@@ -115,7 +117,7 @@ struct Emitter {
                     outputs["include/" + detail(d)] = guard + include(unit.rel + ".fwd.hpp") +
                         deps(n, u, true) + imports(u) + "\n" + detailTree.contents();
                 } else if (d.kind == Kind::Local) {
-                    if (!d.header.empty()) local += namespace_block(d.ns, d.header);
+                    if (d.has_header()) local += namespace_block(d.ns, header_text(d));
                 } else {
                     header += namespace_block(d.ns, declaration_text(d, function_text(d, false)));
                 }

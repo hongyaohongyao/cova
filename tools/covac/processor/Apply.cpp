@@ -112,18 +112,13 @@ void annotate(Project& p, const Options& opt) {
 
     // Assign stable source handles and validate each annotated declaration.
     Targets targets(1); // Reserve zero for SDK objects with no source declaration.
-    // Empty scopes and generated directives can change ordinal positions.
-    // Keep SDK handles tied to original CST coordinates across projections.
-    std::map<std::pair<size_t, size_t>, size_t> handles;
+    // Directive slots remain in place. Existing subject indices survive syntax binding.
     auto bind = [&](Decl& d, size_t i, size_t j) {
         if (d.kind == Kind::Directive) return;
         if (record(d.kind) || d.kind == Kind::Alias || d.kind == Kind::Function ||
             d.kind == Kind::Method || d.kind == Kind::Field) {
-            auto key = std::make_pair(d.source_file_id, d.source_begin);
-            auto [it, added] = handles.try_emplace(key, targets.size());
-            if (added) targets.emplace_back(i, j);
-            else targets.at(it->second) = {i, j};
-            d.source_id = it->second;
+            d.source_id = targets.size();
+            targets.emplace_back(i, j);
         }
         for (const auto& a : d.attrs) {
             if (!opt.allow_annotations)
@@ -134,21 +129,17 @@ void annotate(Project& p, const Options& opt) {
                 error(a.origin, "unsupported annotation target " + spelling(d.kind));
         }
     };
-    auto index_snapshot = [&] {
-        std::fill(targets.begin(), targets.end(), std::make_pair(string::npos, string::npos));
-        for (size_t i = 0; i < p.decls.size(); ++i) {
-            auto& d = p.decls[i];
-            bind(d, i, string::npos);
-            for (size_t j = 0; j < d.members.size(); ++j) bind(d.members[j], i, j);
-        }
-    };
-    index_snapshot();
+    for (size_t i = 0; i < p.decls.size(); ++i) {
+        auto &d = p.decls[i];
+        bind(d, i, string::npos);
+        for (size_t j = 0; j < d.members.size(); ++j)
+            bind(d.members[j], i, j);
+    }
 
     if (!p.deferred) return;
     size_t executed = 0;
     auto results = run_processors(p, opt, executed);
     apply_syntax_edits(p, take_syntax_edits(results));
-    index_snapshot();
     merge_processor_outputs(p, opt, results, targets);
     // Generated declarations take part in final dependency analysis only.
     if (executed) std::cout << "Executed " << executed << " processor(s)\n";

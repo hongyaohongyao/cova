@@ -1,5 +1,5 @@
 #pragma once
-#include "model/Name.hpp"
+#include "model/SourceRange.hpp"
 #include "processor/model/TypeData.hpp"
 
 namespace covac {
@@ -17,7 +17,8 @@ struct BaseSpec : TypeSpec {
     bool is_virtual = false;
 };
 struct ParameterSpec {
-    string name, default_value;
+    string name;
+    SourceRange default_value;
     TypeSpec type;
 };
 } // namespace covac

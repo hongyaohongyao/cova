@@ -59,19 +59,19 @@ void callable(Node& f, const Decl& d, const string& owner) {
     f.owner = owner;
     f.access = d.access;
     static_cast<cova::TypeData&>(f.returnType) = d.type;
-    f.signature = d.header;
+    f.signature = d.signature();
     f.isInline = d.is_inline;
     f.isConstexpr = d.is_constexpr;
     f.isConsteval = d.is_consteval;
     f.isNoexcept = d.is_noexcept;
-    f.noexceptExpression = d.noexcept_expression;
+    f.noexceptExpression = d.noexcept_expression.read();
     f.isDeleted = d.is_deleted;
     f.isDefaulted = d.is_defaulted;
     for (const auto& param : d.parameters) {
         auto& arg = f.parameters.emplace_back();
         arg.name = param.name;
         static_cast<cova::TypeData&>(arg.type) = param.type;
-        arg.defaultValue = param.default_value;
+        arg.defaultValue = param.default_value.read();
     }
 }
 
@@ -86,8 +86,8 @@ void members(cova::Class& cls, const Decl& d) {
             f.isInline = m.is_inline;
             f.isConstexpr = m.is_constexpr;
             f.isStatic = m.is_static;
-            f.initializer = m.initializer;
-            f.bitWidth = m.bit_width;
+            f.initializer = m.initializer.read();
+            f.bitWidth = m.bit_width.read();
             f.isMutable = m.is_mutable;
             f.isThreadLocal = m.is_thread_local;
         } else if (m.kind == Kind::Method) {
@@ -101,7 +101,7 @@ void members(cova::Class& cls, const Decl& d) {
             f.isConstructor = m.is_constructor;
             f.isDestructor = m.is_destructor;
             f.isExplicit = m.is_explicit;
-            f.explicitExpression = m.explicit_expression;
+            f.explicitExpression = m.explicit_expression.read();
             f.isVolatile = m.is_volatile;
             f.isPureVirtual = m.is_pure_virtual;
             f.isLValueQualified = m.is_lvalue_qualified;
@@ -112,7 +112,7 @@ void members(cova::Class& cls, const Decl& d) {
 
 void project_snapshot(Project& p, cova::Snapshot& s) {
     s.syntax = std::move(p.syntax_snapshots);
-    for (auto& source : p.sources) s.sources->add(source);
+    for (auto& source : p.sources) s.sources->add(source.source);
     for (const auto& d : p.decls) {
         if (d.kind == Kind::Function) {
             auto& f = s.functions.emplace_back();

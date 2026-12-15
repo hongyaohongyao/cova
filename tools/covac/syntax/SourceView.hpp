@@ -4,17 +4,15 @@
 namespace covac::syntax {
 struct SourceView {
     const SourceContext &ctx;
-    const string &code;
-    View slice(size_t a, size_t b) const {
-        auto start = ctx.translated(a);
-        return View(code).substr(start, ctx.translated(b) - start);
-    }
-    string range(size_t a, size_t b) const { return clean(slice(a, b)); }
+    SourceRange span(size_t a, size_t b) const { return {&ctx.document, a, b}; }
+    SourceRange span(Syntax n) const { return n ? span(n.begin(), n.end()) : SourceRange{}; }
+    string slice(size_t a, size_t b) const { return span(a,b).read(false); }
+    string range(size_t a, size_t b) const { return span(a,b).read(); }
     string text(Syntax x) const { return x ? range(x.begin(), x.end()) : ""; }
     [[noreturn]] void fail(Syntax x, const string &msg) const { error(ctx.syntax.where(x.n), msg); }
-    string argument(Syntax x) const {
+    SourceRange argument(Syntax x) const {
         auto a = x.find(Form::Open), b = x.find(Form::Close);
-        return a && b ? range(a.end(), b.begin()) : "";
+        return a && b ? span(a.end(), b.begin()) : SourceRange{};
     }
     Name nameOf(Syntax x) const {
         Name result;

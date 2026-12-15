@@ -13,10 +13,10 @@ struct SourceState {
     const Name &ns;
     const string &owner;
 };
-void materialize(SourceState &state) {
+void extract_subjects(SourceState &state) {
     auto &[c, p, unit, first, offset, buffer, file, input, ns, owner] = state;
-    const string edited = c.apply();
-    SubjectBuilder lower(c, edited, p, unit, buffer, offset, input);
+    c.document.order(file);
+    SubjectBuilder lower(c, p, unit, buffer, offset, input);
     for (auto &subject : c.subjects) {
         for (auto tag : subject.attributes) {
             if (input == Input::generated)
@@ -36,61 +36,80 @@ void materialize(SourceState &state) {
 }
 
 
-void build_source(SourceState &s) {
-    auto &project = s.project;
-    s.context.collect(s.context.syntax.root());
-    const bool snapshot = s.input == Input::business && project.deferred;
-    expand(s.context, snapshot ? &project.syntax_snapshots.emplace_back() : nullptr);
-    materialize(s);
-    if (s.context.ordered_snapshot)
-        project.units[s.unit].ordered = true;
-    project.index_types(s.first);
-}
-// The snapshot is built from business files in unit order. Generated fragments
-// are appended only after syntax edits have been applied.
-void rebuild_unit(Project &p, size_t unit, const vector<Patch> &edits) {
-    auto &c = *p.trees.at(unit);
-    c.edits.clear();
-    for (const auto &patch : edits)
-        apply_patch(c, patch_offset(patch), patch);
-    finish_bindings(c);
-    p.units[unit] = Unit{p.units[unit].rel, {}, {}};
-    Name ns;
-    string owner;
-    SourceState state{c, p, unit, p.decls.size(), 0, unit, c.syntax.file, Input::business, ns, owner};
-    materialize(state);
-}
-
-void refresh_units(Project &p, const SyntaxEdits &edits) {
-    if (edits.rbegin()->first >= p.trees.size()) throw std::out_of_range("invalid syntax file");
-    auto original = std::move(p.decls);
-    p.decls.clear();
-    p.decls.reserve(original.size());
-    p.namespaces.clear();
-    p.named.clear();
-    size_t cursor = 0;
-    for (size_t u = 0; u < p.trees.size(); ++u) {
-        const size_t start = cursor;
-        while (cursor < original.size() && original[cursor].unit == u) ++cursor;
-        const size_t first = p.decls.size();
-        if (auto it = edits.find(u); it != edits.end()) {
-            rebuild_unit(p, u, it->second);
-        } else {
-            // Imports store absolute declaration positions. Earlier edits can
-            // change the number of preceding directives even for an unchanged file.
-            for (auto *list : {&p.units[u].imports, &p.units[u].private_imports})
-                for (auto &imp : *list)
-                    if (imp.before != string::npos) imp.before = first + (imp.before - start);
-            for (size_t i = start; i < cursor; ++i)
-                p.decls.push_back(std::move(original[i]));
-        }
-        p.index_types(first);
+// Bind processor results in source order without replacing the indexed subjects.
+void bind_subject(Decl &d, SourceContext &c, Unit &unit, bool member) {
+    for (auto block = d.parent_block; block; block = block->parent_block) {
+        unit.ordered = true;
+        if (auto it = c.wraps.find(block->source_begin); it != c.wraps.end())
+            block->wrap = it->second;
     }
+    if (auto it = c.wraps.find(d.anchor); it != c.wraps.end()) {
+        d.wrap = it->second;
+        unit.ordered |= d.wrap.joins_next || c.ordered_snapshot;
+    }
+    if (d.kind == Kind::PendingDirective) {
+        d.kind = Kind::Skip;
+        if (!c.directives.contains(d.anchor)) return;
+        if (c.public_includes.contains(d.anchor) && !member && d.ns.empty() && !unit.ordered)
+            unit.includes.push_back({{}, d.declaration, true});
+        else {
+            d.kind = Kind::Directive;
+            unit.ordered = true;
+        }
+    } else if (d.kind == Kind::PrivateSection) {
+        if (d.parent_block || !d.wrap.before.empty()) {
+            d.kind = Kind::Local;
+            d.definition.kind = Decl::Definition::Kind::internal;
+        } else {
+            unit.implementation_preamble.push_back({d.ns, d.declaration, d.raw_section});
+            d.kind = Kind::Skip;
+        }
+    }
+    for (auto &child : d.members)
+        bind_subject(child, c, unit, true);
+}
+void bind_unit(Project &p, size_t u, SourceContext &c, size_t first) {
+    auto &unit = p.units[u];
+    for (size_t i = first; i < p.decls.size() && p.decls[i].unit == u; ++i)
+        bind_subject(p.decls[i], c, unit, false);
+    std::stable_sort(unit.includes.begin(), unit.includes.end(), [](const auto &a, const auto &b) {
+        return a.range.begin < b.range.begin;
+    });
+}
+void build_source(SourceState &s) {
+    auto &p = s.project;
+    auto &unit = p.units[s.unit];
+    s.context.collect(s.context.syntax.root());
+    const bool snapshot = s.input == Input::business && p.deferred;
+    expand(s.context, snapshot ? &p.syntax_snapshots.emplace_back() : nullptr);
+    const bool ordered = unit.ordered;
+    extract_subjects(s);
+    if (!snapshot && s.owner.empty()) {
+        unit.ordered = ordered;
+        bind_unit(p, s.unit, s.context, s.first);
+    }
+    unit.ordered |= s.context.ordered_snapshot;
+    p.index_types(s.first);
 }
 } // namespace
 
 void apply_syntax_edits(Project &p, const SyntaxEdits &edits) {
-    if (!edits.empty()) refresh_units(p, edits);
+    if (!edits.empty() && edits.rbegin()->first >= p.trees.size())
+        throw std::out_of_range("invalid syntax file");
+    size_t first = 0;
+    for (size_t u = 0; u < p.trees.size(); ++u) {
+        auto &c = *p.trees[u];
+        if (auto it = edits.find(u); it != edits.end()) {
+            c.document.edits.clear();
+            for (const auto &patch : it->second)
+                apply_patch(c, patch_offset(patch), patch);
+            finish_bindings(c);
+            c.document.order(c.syntax.file);
+        }
+        while (first < p.decls.size() && p.decls[first].unit < u) ++first;
+        p.units[u].ordered = false;
+        bind_unit(p, u, c, first);
+    }
     p.trees.clear();
     p.syntax_snapshots.clear();
 }
@@ -100,11 +119,12 @@ void parse_source(Project &p, size_t unit, const string &source, const string &f
     // Parse generated members in class context, including access labels and constructors.
     const string prefix = owner.empty() ? "" : "struct CovaGenerated {\n";
     const string wrapped = owner.empty() ? "" : prefix + source + "\n};";
-    auto tree = std::make_shared<SourceContext>(owner.empty() ? source : wrapped, file);
+    auto &document = p.sources.emplace_back();
+    document.source = owner.empty() ? source : wrapped;
+    auto tree = std::make_shared<SourceContext>(document, file);
     if (input == Input::business && p.deferred)
         p.trees.push_back(tree);
     auto &c = *tree;
-    p.sources.push_back(source);
     SourceState state{c, p, unit, p.decls.size(), prefix.size(), p.sources.size() - 1, file, input, ns, owner};
     build_source(state);
 }

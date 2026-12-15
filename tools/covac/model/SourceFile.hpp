@@ -4,17 +4,18 @@
 namespace covac {
 struct Import {
     Name ns;
-    string code;
+    SourceRange code;
     Name target;
     bool wildcard;
     size_t before = string::npos; // Next declaration in the original unit.
 };
+struct ScopedSource { Name ns; SourceRange range; bool raw = false; };
 struct Unit {
     string rel; // Relative source path without .cova
-    Strings includes;
+    vector<ScopedSource> includes;
     vector<Import> imports;
     vector<Import> private_imports;
-    Strings implementation_preamble;
+    vector<ScopedSource> implementation_preamble;
     bool ordered = false;
 };
 inline constexpr const char *named_entry = "processor-units.cxx";

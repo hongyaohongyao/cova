@@ -14,7 +14,7 @@ using View = std::string_view;
 using Symbol = TSSymbol;
 
 struct Tree {
-    const string source;
+    const string& source;
     const string file;
     std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser{ts_parser_new(), ts_parser_delete};
     std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree{nullptr, ts_tree_delete};
@@ -47,11 +47,6 @@ struct Attachment {
     Node node;
     vector<Node> attributes;
 };
-struct Edit {
-    uint32_t begin, end;
-    string replacement;
-};
-
 // The CST owns every extent. No source line scanning or keyword tokenizer.
 class SourceContext {
   public:
@@ -64,36 +59,14 @@ class SourceContext {
     struct Layer { string before, after; bool joins_next = false; };
     std::map<size_t, std::map<size_t, vector<Layer>>> layers;
     std::map<size_t, Subject::Wrap> wraps;
-    vector<Edit> edits;
-    // CST coordinates always refer to the input. Only emitted text grows.
-    std::map<size_t, size_t> growth;
-    size_t translated(size_t offset) const {
-        auto it = growth.upper_bound(offset);
-        return offset + (it == growth.begin() ? 0 : std::prev(it)->second);
-    }
-    explicit SourceContext(const string &s, const string &file) : syntax(s, file) {}
+    SourceDocument& document;
+    explicit SourceContext(SourceDocument& doc, const string &file) : syntax(doc.source, file), document(doc) {}
     void replace(Node n, string text) {
         // Preserve byte offsets and line numbers for SDK source ranges.
         auto original = syntax.text(n);
         for (size_t i = text.size(); i < original.size(); ++i)
             text += original[i] == '\n' ? '\n' : ' ';
-        edits.push_back({ts_node_start_byte(n), ts_node_end_byte(n), std::move(text)});
-    }
-    string apply() {
-        std::sort(edits.begin(), edits.end(), [](const auto &a, const auto &b) { return a.begin < b.begin; });
-        string out;
-        growth.clear();
-        size_t previous = 0;
-        for (const auto &edit : edits) {
-            if (edit.begin < previous)
-                error(syntax.file, "overlapping processor edits");
-            out.append(syntax.source, previous, edit.begin - previous);
-            out += edit.replacement;
-            previous = edit.end;
-            if (edit.replacement.size() > edit.end - edit.begin)
-                growth[previous] = out.size() - previous;
-        }
-        return out.append(syntax.source, previous);
+        document.edits.push_back({ts_node_start_byte(n), ts_node_end_byte(n), std::move(text)});
     }
     string name(Node n) const { return string(syntax.text(field(n, "name"))); }
     void collect(Node n) {

@@ -35,7 +35,7 @@ struct Declarations : TypeReader {
             auto value = param.get("default_value");
             if (value) {
                 d.has_default_argument = true;
-                v.default_value = text(value);
+                v.default_value = span(value);
                 cuts.push_back(param);
             }
             d.parameters.push_back(std::move(v));
@@ -52,44 +52,40 @@ struct Declarations : TypeReader {
             d.kind = Kind::Local;
         auto boundary = init ? init : body;
         if (body)
-            d.header = range(n.begin(), boundary.begin()) + ";";
+            d.declaration = span(n.begin(), boundary.begin());
         auto cursor = n.begin();
-        string prefix;
+        auto &def = d.definition;
         n.each(
             [&](Syntax x) {
                 if (owner && (x.kind() == Form::Virtual || x.kind() == Form::Explicit ||
                               (x.kind() == Form::Storage && x.token() == Form::Static))) {
-                    prefix += range(cursor, x.begin());
+                    def.result.push_back(span(cursor, x.begin()));
                     cursor = x.end();
                 }
             },
             true);
-        prefix += range(cursor, id.begin());
-        auto &def = d.definition;
+        def.result.push_back(span(cursor, id.begin()));
         def.kind = Decl::Definition::Kind::callable;
-        def.scope = (local ? path : d.ns.append(path)).key();
-        def.result = prefix;
-        def.trailing = !local && !prefix.empty() && n.get("type").token() != Form::Auto && !d.ns.empty();
+        def.scope = local ? path : d.ns.append(path);
+        def.trailing = !local && n.get("type").token() != Form::Auto && !d.ns.empty();
         if (owner && d.ns.empty() && !trailing && simple(n.get("type")) && n.get("type").begin() >= cursor)
             def.nested_type = n.get("type").begin() - cursor;
         cursor = id.begin();
         for (auto cut : cuts) {
-            auto keep = slice(cursor, cut.find(Form::Equals).begin());
-            def.declarator += keep.substr(0, keep.find_last_not_of(" \t") + 1);
+            def.declarator.push_back({span(cursor, cut.find(Form::Equals).begin()), true});
             cursor = cut.end();
         }
         fn.each([&](Syntax x) {
             if (x.kind() == Form::VirtualSpecifier) {
-                def.declarator += slice(cursor, x.begin());
+                def.declarator.push_back({span(cursor, x.begin())});
                 cursor = x.end();
             }
         });
-        def.declarator += slice(cursor, fn.end());
-        def.declarator = clean(def.declarator);
-        def.initializer = text(init);
+        def.declarator.push_back({span(cursor, fn.end())});
+        def.initializer = span(init);
         if (!body)
             return;
-        def.body = text(body);
+        def.body = span(body);
         d.body_offset = body.begin() - n.begin();
         references(d, n, boundary.begin(), {});
     }
@@ -100,11 +96,11 @@ struct Declarations : TypeReader {
             value = n.get("default_value");
         d.name = text(sh.id);
         type(d.type, n, sh);
-        d.initializer = text(value);
+        d.initializer = span(value);
         d.kind = owner ? Kind::Field : Kind::Variable;
         auto bits = n.find(Form::BitfieldClause);
         if (bits) {
-            d.bit_width = text(bits.child());
+            d.bit_width = span(bits.child());
             if (!sh.id)
                 d.kind = Kind::Padding;
         }
@@ -117,8 +113,7 @@ struct Declarations : TypeReader {
         if (d.definition.kind == Placement::global) {
             if (n.get("type").token() == Form::Auto)
                 fail(n, "global auto requires an inline definition");
-            d.definition.declarator =
-                range(n.begin(), x.kind() == Form::InitDeclarator ? inner(x).end() : x.end()) + ";";
+            d.definition.declarator.push_back({span(n.begin(), x.kind() == Form::InitDeclarator ? inner(x).end() : x.end())});
             references(d, n, value.begin(), {});
         }
     }

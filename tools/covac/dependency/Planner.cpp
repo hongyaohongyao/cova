@@ -72,7 +72,7 @@ class Planner {
                 continue;
             const bool pointer = use.pointer;
             const bool inline_function = (part.kind == Kind::Function || part.kind == Kind::Method) &&
-                                         part.impl.empty() && part.body_offset != string::npos;
+                                         !part.has_impl() && part.body_offset != string::npos;
             bool strong = impl || inline_function || !record(named(q).kind) || (!pointer && !signature) ||
                           use.scope || use.template_argument;
             if (q == d.key() && (record(d.kind) || d.kind == Kind::Enum || d.kind == Kind::Variable))
@@ -123,7 +123,7 @@ class Planner {
     static bool function_decl(const Decl &d) {
         return (d.kind == Kind::Function || d.kind == Kind::Method) && !d.has_default_argument &&
                !d.is_pure_virtual && !d.is_defaulted && !d.is_deleted &&
-               (d.body_offset == string::npos || !d.impl.empty());
+               (d.body_offset == string::npos || d.has_impl());
     }
     void analyze() {
         for (const auto &d : p.decls)
@@ -218,7 +218,7 @@ class Planner {
         }
         Set helpers;
         auto uses_helper = [&](auto &&self, const Decl &part) -> bool {
-            if (part.impl.empty() && (part.kind == Kind::Method || part.kind == Kind::Template)) {
+            if (!part.has_impl() && (part.kind == Kind::Method || part.kind == Kind::Template)) {
                 for (const auto &use : part.uses)
                     if (use.call && helpers.contains(p.lookup_symbol(use.qualified, part, functions)))
                         return true;
@@ -239,7 +239,7 @@ class Planner {
         // Emit sorted variables after local prototypes, before bodies using file-local names.
         auto variable = [&](size_t i) {
             const auto &d = p.decls[i];
-            return !d.impl.empty() && (d.kind == Kind::Variable || (d.kind == Kind::Local && d.header.empty()));
+            return d.has_impl() && (d.kind == Kind::Variable || (d.kind == Kind::Local && !d.has_header()));
         };
         std::map<string, size_t> initializers;
         for (auto i : indices)
@@ -272,7 +272,7 @@ class Planner {
             if (variable(i))
                 plan.variables.insert(i);
             auto definitions = [&](auto &&self, const Decl &part) -> void {
-                if (!part.impl.empty())
+                if (part.has_impl())
                     scan(plan.cpp, d, part, true);
                 for (const auto &member : part.members)
                     self(self, member);
@@ -313,6 +313,7 @@ class Planner {
         symbols = p.named;
         for (size_t i = 0; i < p.decls.size(); ++i) {
             auto &d = p.decls[i];
+            if (d.kind == Kind::Skip) continue;
             by_unit[d.unit].push_back(i);
             if (d.kind == Kind::Function || (d.kind == Kind::Template && !d.name.empty())) {
                 function_names.insert(d.name);

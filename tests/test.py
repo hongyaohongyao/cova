@@ -1069,6 +1069,26 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations")
         self.build_run()
 
+    def test_deferred_body_ranges_keep_wraps_and_processor_positions(self):
+        self.put("Edit.cpp", """struct Edit : cova::Processor<Edit> {
+            void process(cova::Context& ctx) override {
+                for (const auto& m : ctx.methods("Hook"))
+                    ctx.insertCpp(m.bodyStart(), "n += 2;");
+            }
+        };""", self.annotation)
+        self.put("Calc.cova", """#include("utility")
+        struct Calc {
+            #Hook int run(int n = 1) {
+                #if(1) { n *= 3; }
+                return n;
+            }
+            #Hook inline int next(int n = 4) { return n; }
+        };""")
+        self.put("main.cpp", """#include <Calc.hpp>
+        int main() { return Calc{}.run() != 9 || Calc{}.next() != 6; }""")
+        self.generate("--allow-annotations")
+        self.build_run()
+
     def test_insert_cpp_same_line_overloads_and_free_function_bodies(self):
         self.put("Hook.cpp", """struct Edit : cova::Processor<Edit> {
             void process(cova::Context& ctx) override {

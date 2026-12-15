@@ -93,7 +93,7 @@ struct TypeReader : SourceView {
                                                         {Form::PureClause, &Decl::is_pure_virtual},
                                                         {Form::Explicit, &Decl::is_explicit},
                                                         {Form::Noexcept, &Decl::is_noexcept}};
-        static const std::map<Form, string Decl::*> expressions{{Form::Explicit, &Decl::explicit_expression},
+        static const std::map<Form, SourceRange Decl::*> expressions{{Form::Explicit, &Decl::explicit_expression},
                                                                 {Form::Noexcept, &Decl::noexcept_expression}};
         static const std::set<Form> wrappers{Form::Storage, Form::Qualifier, Form::VirtualSpecifier,
                                              Form::RefQualifier};

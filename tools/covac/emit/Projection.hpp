@@ -55,6 +55,7 @@ struct ProjectedSubject {
     }
 };
 
+string header_text(const Decl &);
 string function_text(const Decl &, bool, const string &indent = {});
 string declaration_text(const Decl &, const string &, const string &indent = {});
 string type_text(const Decl &);

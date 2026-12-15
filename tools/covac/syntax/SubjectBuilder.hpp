@@ -32,13 +32,13 @@ struct SubjectBuilder : Declarations {
     Input input;
     Unit &unit;
     std::map<size_t, vector<Node>> attached;
-    SubjectBuilder(SourceContext &source, const string &text, Project &project, size_t id,
+    SubjectBuilder(SourceContext &source, Project &project, size_t id,
                    size_t file, size_t start, Input kind)
-        : Declarations{TypeReader{SourceView{source, text}}, [](Syntax n) {return mapping(n).kind;}},
+        : Declarations{TypeReader{SourceView{source}}, [](Syntax n) {return mapping(n).kind;}},
           p(project), uid(id), buffer(file), offset(start), input(kind), unit(project.units[id]) {}
     void import(Syntax n, const Name &ns, bool hidden) {
         auto &list = hidden ? unit.private_imports : unit.imports;
-        list.push_back({ns, text(n), nameOf(n.child()), bool(n.find(Form::Namespace)), p.decls.size()});
+        list.push_back({ns, span(n), nameOf(n.child()), bool(n.find(Form::Namespace)), p.decls.size()});
     }
     void privateImports(Syntax body, const Name &ns) {
         body.each([&](Syntax x) {
@@ -65,15 +65,9 @@ struct SubjectBuilder : Declarations {
             fail(n, "visibility blocks require file or namespace scope");
         auto body = n.get("body");
         privateImports(body, f.ns);
-        const auto content =
-            n.kind() == Form::AnnotationBlock ? string(slice(body.begin() + 1, body.end() - 1)) : text(n);
-        if (d.parent_block || !d.wrap.before.empty()) {
-            d.kind = Kind::Local;
-            d.header.clear();
-            d.impl = content;
-        } else {
-            unit.implementation_preamble.push_back(namespace_block(f.ns, content));
-        }
+        d.kind = Kind::PrivateSection;
+        d.raw_section = n.kind() == Form::AnnotationBlock;
+        d.declaration = d.raw_section ? span(body.begin()+1, body.end()-1) : span(n);
     }
     void space(Syntax n, Frame &f, Decl &d) {
         auto id = n.get("name");
@@ -81,17 +75,10 @@ struct SubjectBuilder : Declarations {
             return hidden(n, f, d);
         visit(n.get("body"), f.ns.append(nameOf(id)), {}, nullptr, d.parent_block);
     }
-    void spaceAlias(Syntax n, Frame &f, Decl &) { unit.includes.push_back(namespace_block(f.ns, text(n))); }
-    void directive(Syntax n, Frame &f, Decl &d) {
-        if (!ctx.directives.contains(n.begin()))
-            return;
+    void spaceAlias(Syntax n, Frame &f, Decl &) { unit.includes.push_back({f.ns, span(n)}); }
+    void directive(Syntax n, Frame &, Decl &d) {
+        d.kind = Kind::PendingDirective;
         d.name = ctx.name(n.n);
-        if (ctx.public_includes.contains(n.begin()) && !f.owner && f.ns.empty() && !unit.ordered) {
-            unit.includes.push_back(d.header);
-            return;
-        }
-        d.kind = Kind::Directive;
-        unit.ordered = true;
     }
     void usingDecl(Syntax n, Frame &f, Decl &d) {
         if (f.owner || d.parent_block)
@@ -127,7 +114,7 @@ struct SubjectBuilder : Declarations {
             Decl forward;
             forward.kind = Kind::Forward;
             forward.name = id.leaf();
-            forward.header = spelling(d.kind) + " " + forward.name + ";";
+            forward.synthetic_forward = d.kind;
             forward.access = cls.kind == Kind::Class ? "private" : "public";
             forward.unit = uid;
             cls.members.insert(cls.members.begin(), std::move(forward));
@@ -147,7 +134,7 @@ struct SubjectBuilder : Declarations {
             return nested(n, d);
         if (!record(d.kind))
             return;
-        d.header = range(n.begin(), body.begin());
+        d.declaration = span(n.begin(), body.begin());
         bases(d, n.find(Form::BaseClassClause));
         visit(body, f.ns, f.path.child(d.name), &d);
     }
@@ -175,14 +162,13 @@ struct SubjectBuilder : Declarations {
         return it == schema.end() ? Binding{Kind::Raw, &SubjectBuilder::raw} : it->second;
     }
     void visit(Syntax block, const Name &ns, const Name &path, Decl *owner,
-               std::shared_ptr<const Subject> parent = {}) {
+               std::shared_ptr<Subject> parent = {}) {
         Frame frame{ns, path, owner, owner && owner->kind == Kind::Class ? "private" : "public"};
         auto emit = [&](auto &&self, Syntax n) -> void {
             if (n.kind() == Form::AnnotationBlock && !ctx.implementation_scopes.contains(n.begin())) {
                 auto scope = std::make_shared<Subject>();
                 scope->kind = Kind::Block;
                 scope->parent_block = parent;
-                if (auto it = ctx.wraps.find(n.begin()); it != ctx.wraps.end()) scope->wrap = it->second;
                 scope->unit = uid;
                 scope->ns = ns;
                 scope->source_begin = n.begin();
@@ -220,12 +206,9 @@ struct SubjectBuilder : Declarations {
             auto end = n.next().kind() == Form::Semi ? n.next().end() : n.end();
             d.source_end = end - offset;
             d.line = int(ts_node_start_point(n.n).row) + 1 - (offset ? 1 : 0);
-            d.header = range(n.begin(), end);
+            d.declaration = span(n.begin(), end);
             d.parent_block = parent;
-            if (auto wrap = ctx.wraps.find(n.begin()); wrap != ctx.wraps.end()) {
-                d.wrap = wrap->second;
-                if (d.wrap.joins_next || ctx.ordered_snapshot) unit.ordered = true;
-            }
+            d.anchor = n.begin();
             auto attributes = attached.extract(n.begin());
             if (attributes)
                 for (auto tag : attributes.mapped()) {
@@ -241,7 +224,7 @@ struct SubjectBuilder : Declarations {
                     if (c.begin() != body.begin())
                         references(d, c, string::npos, {});
                 });
-            } else if (d.uses.empty())
+            } else if (d.uses.empty() && d.kind != Kind::PendingDirective && d.kind != Kind::PrivateSection)
                 references(d, n, string::npos, {});
             (owner ? owner->members : p.decls).push_back(std::move(d));
         };
