@@ -5,7 +5,7 @@
 namespace covac {
 struct Options {
     fs::path root, out;
-    vector<fs::path> includes, annotation_includes;
+    vector<fs::path> includes;
     bool fixed_cpp_outputs = false;
     bool allow_annotations = false, processor_bundles = false, named_bundle = false;
     fs::path processor_root;

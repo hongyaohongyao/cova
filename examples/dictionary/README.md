@@ -32,15 +32,15 @@ set_target_properties(my_app PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YE
 cova_target_sources(my_app ALLOW_ANNOTATIONS HOST_STD 11)
 ```
 
-如果已有 `build/covac`，也可以直接运行以下命令，编译宿主处理器并生成供业务程序编译的头文件和源文件。
+在仓库根目录构建包含本例 Processor 的项目编译器。
 
 ```sh
-./build/covac transpile examples/dictionary -o out/dictionary --sdk sdk --allow-annotations --host-std 11
+cmake -S . -B build/dictionary -DCOVA_TOOL_ONLY=ON -DCOVA_ANNOTATION_ROOT="$PWD/examples/dictionary/src/annotation"
+cmake --build build/dictionary --target covac
+./build/dictionary/covac transpile examples/dictionary -o out/dictionary
 ```
 
-在 GCC 和 Clang 下，`--host-std 11` 对应 `-std=c++11`。MSVC 没有独立的 C++11 模式，宿主处理器使用 `/std:c++14`。
-
-注解参数由宿主 C++ 编译器求值。`ALLOW_ANNOTATIONS` 和 `--allow-annotations` 授权运行宿主代码，请仅对可信项目启用。
+Processor 在项目编译器中运行。只构建可信的 `src/annotation` 代码。业务文件修改后只需要重新执行最后一条命令。
 
 ## 查询参数
 

@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/Processors.cmake")
 
 # cova_target_sources(my_app [ROOT src/cova] [CPP_ROOT src/cpp] [NO_AUTO_CPP] [ALLOW_ANNOTATIONS]
 #     [ANNOTATION_ROOT src/annotation] [ANNOTATION_INCLUDE_DIRS host-extra ...]
@@ -148,9 +149,10 @@ function(cova_target_sources target)
             list(APPEND options --annotation-root "${annotation_dir}" --annotation-list "${host_list}")
         endif()
     endif()
+    set(host_includes)
     foreach(dir IN LISTS ARG_ANNOTATION_INCLUDE_DIRS)
         get_filename_component(path "${dir}" ABSOLUTE)
-        list(APPEND options --annotation-include "${path}")
+        list(APPEND host_includes "${path}")
     endforeach()
 
     file(GLOB_RECURSE inputs CONFIGURE_DEPENDS "${root}/*.cova")
@@ -191,7 +193,12 @@ function(cova_target_sources target)
     file(CONFIGURE OUTPUT "${manifest}" CONTENT "@spec@" @ONLY)
     set(host_steps)
     set(host_inputs)
-    if(ARG_ALLOW_ANNOTATIONS AND host_sources)
+    if(ARG_ALLOW_ANNOTATIONS AND host_sources AND TARGET covac_core AND NOT ARG_HOST_COVAC)
+        set(tool_dep "${target}_covac")
+        cova_compiler("${tool_dep}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}" covac_core cova_syntax)
+        target_include_directories("${tool_dep}" PRIVATE ${ARG_ANNOTATION_INCLUDE_DIRS})
+        set(tool "$<TARGET_FILE:${tool_dep}>")
+    elseif(ARG_ALLOW_ANNOTATIONS AND host_sources)
         set(host "${out}/compiler")
         set(host_project "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host")
         set(host_inputs "${host_project}/CMakeLists.txt" "${host_project}/../Processors.cmake")
@@ -199,9 +206,10 @@ function(cova_target_sources target)
         if(CMAKE_HOST_WIN32)
             set(suffix .exe)
         endif()
+        string(REPLACE ";" "|" encoded_dirs "${host_includes}")
         set(host_steps
             COMMAND "${CMAKE_COMMAND}" -S "${host_project}" -B "${host}/build" -G "${CMAKE_GENERATOR}"
-                "-DCOMPILER=${tool}" "-DANNOTATIONS=${annotation_dir}" "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}"
+                "-DENCODED_DIRS=${encoded_dirs}" "-DCOMPILER=${tool}" "-DANNOTATIONS=${annotation_dir}" "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}"
             COMMAND "${CMAKE_COMMAND}" --build "${host}/build" --config Release)
         set(tool "${host}/build/covac${suffix}")
     endif()

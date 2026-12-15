@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "../detail/dictionary.hpp"
+#include <utility>
 #include "../detail/cst.hpp"
 #include "../detail/ranges.hpp"
 

@@ -6,7 +6,7 @@ namespace covac {
 
 void compile_project(Compilation c) {
     auto &project = c.program;
-    // Only the external host reads a pre-expansion type snapshot.
+    // Processors inspect resolved types before adding declarations.
     if (project.deferred) project.resolve_types();
     annotate(project, c.options);
     project.resolve_types();

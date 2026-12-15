@@ -254,7 +254,7 @@ struct Verify : cova::Processor<Verify> {
         self.assertNotIn("processor(s)", output)
         self.assertFalse(any("Tools" in name or "Helper" in name for name in self.outputs()))
 
-    def test_sdk_can_rename_processor_base_without_rebuilding_covac(self):
+    def test_project_processor_can_rename_sdk_base(self):
         sdk = self.tmp / "alternate sdk"
         shutil.copytree(ROOT / "tools/covac/processor", sdk)
         for path in sdk.rglob("*.hpp"):
@@ -382,7 +382,7 @@ struct Verify : cova::Processor<Verify> {
                           self.out / "compiler/project_covac-processors/1.cpp"])
         self.build_run(standard=11)
 
-    def test_dictionary_arguments_preserve_cpp_expressions(self):
+    def test_dictionary_arguments_preserve_unevaluated_cpp_source(self):
         self.put("Data.cova", """#Tag(text = "a,b", pair = std::pair<int, int>{2, 3},
             n = std::max(1, 4)) struct Data {};""")
         self.put("Check.cpp", """#include <algorithm>
@@ -399,6 +399,24 @@ struct Verify : cova::Processor<Verify> {
         for standard in ("11", "14", "17", "20"):
             with self.subTest(host_standard=standard):
                 self.generate("--allow-annotations", "--host-std", standard)
+
+    def test_project_compiler_runs_without_native_toolchain(self):
+        self.put("Value.cpp", """struct Read : cova::Processor<Read> {
+            void process(cova::Context& ctx) override {
+                for (const auto& c : ctx.classes("Value"))
+                    ctx.addMember(c.qualified, "int n = " + std::to_string(c.annotation("Value").get<int>(0)) + ";");
+            }
+        };""", self.annotation)
+        self.put("Data.cova", "#Value(1) struct Data {};")
+        self.generate("--allow-annotations")
+        tool = self.out / "compiler" / ("covac.exe" if sys.platform == "win32" else "covac")
+        before = tool.stat().st_mtime_ns
+        self.put("Data.cova", "#Value(42) struct Data {};")
+        subprocess.run([tool, "transpile", self.project, "-o", self.out],
+                       cwd=self.tmp, env=dict(os.environ, PATH=""), check=True)
+        self.assertEqual(before, tool.stat().st_mtime_ns)
+        self.assertIn("int n = 42", (self.out/"include/detail/Data.hpp").read_text())
+        self.assertFalse((self.out/"host").exists())
 
     def test_dictionary_rejects_duplicate_named_arguments(self):
         self.put("Data.cova", "#Tag(n = 1, n = 2) struct Data {};")
@@ -1205,7 +1223,7 @@ struct Verify : cova::Processor<Verify> {
         self.build_run()
 
     def test_declarations_follow_owner_unit_and_namespace_with_original_field_counts(self):
-        self.put("Host.hpp", '#pragma once\ninline const char* extraField() { return "public: int extra = 1;"; }')
+        self.put("Host.hpp", '#pragma once\ninline const char* extraField() { return "public: int extra = 1;"; }', self.annotation)
         self.put("Rules.cpp", """#include <Host.hpp>
             struct Describe : cova::Processor<Describe> {
                 void process(cova::Context& ctx) override {

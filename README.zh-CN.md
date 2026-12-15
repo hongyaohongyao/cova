@@ -163,7 +163,7 @@ src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
          │                       ▼                        │
          │                   收集声明                     │
          ▼                       │                        │
-   宿主机编译/执行 Processor ◄───┘                        │
+   covac 执行 Processor ◄───┘                        │
          │                                                │
          └─ 新增成员/源码                                 │
                            │                              │

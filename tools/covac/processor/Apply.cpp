@@ -144,7 +144,6 @@ void annotate(Project& p, const Options& opt) {
     };
     index_snapshot();
 
-    // The host compiler also checks argument expressions when no processor consumes them.
     if (!p.deferred) return;
     size_t executed = 0;
     auto results = run_processors(p, opt, executed);

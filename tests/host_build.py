@@ -31,11 +31,12 @@ if "--allow-annotations" in args:
     ann = base / "annotation"
     if "--annotation-root" in args:
         ann = Path(args[args.index("--annotation-root")+1])
+    manifest = args[args.index("--annotation-list")+1] if "--annotation-list" in args else ""
     if any(ann.rglob("*.cpp")):
         host = Path(args[args.index("-o")+1]).resolve() / "compiler"
         run("cmake", "-S", root / "cmake/host", "-B", host, "-G", "Ninja",
             "-DCOMPILER="+Path(args[0]).resolve().as_posix(), "-DANNOTATIONS="+ann.as_posix(),
-            "-DSDK="+str(sdk), "-DHOST_STD="+std, "-DCMAKE_CXX_COMPILER="+cxx,
+            "-DCOVA_PROCESSOR_MANIFEST="+manifest, "-DSDK="+str(sdk), "-DHOST_STD="+std, "-DCMAKE_CXX_COMPILER="+cxx,
             "-DCMAKE_CXX_COMPILER_WORKS=1")
         run("cmake", "--build", host, "--parallel", "2")
         args[0] = host / ("covac.exe" if sys.platform=="win32" else "covac")

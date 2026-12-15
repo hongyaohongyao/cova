@@ -161,7 +161,7 @@ src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
          │                       ▼                        │
          │                   宣言の収集                   │
          ▼                       │                        │
-   Processor のビルド/実行 ◄─────┘                        │
+   covac で Processor 実行 ◄─────┘                        │
          │                                                │
          └─ 追加メンバーとソース                            │
                            │                              │

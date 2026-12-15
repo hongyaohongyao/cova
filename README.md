@@ -153,7 +153,7 @@ set_target_properties(game PROPERTIES
 cova_target_sources(game ALLOW_ANNOTATIONS HOST_STD 11)
 ```
 
-The application can stay on C++11 while `covac` is built with C++20. The annotation runner is built for the **host** (not linked into the game); cross-compilation uses a separate native build for the tool. Set `COVA_HOST_CXX` when the host compiler cannot be discovered automatically. See [the working subproject example](examples/subproject/README.md).
+The application can stay on C++11 while `covac` is built with C++20. Processors are linked into the project compiler on the **host** (not linked into the game); cross-compilation uses a separate native build for the tool. Set `COVA_HOST_CXX` when the host compiler cannot be discovered automatically. See [the working subproject example](examples/subproject/README.md).
 
 ## How it works
 
@@ -163,7 +163,7 @@ src/annotation/*.cpp       src/cova/**/*.cova       src/cpp/**/*
          │                       ▼                        │
          │                 collect declarations           │
          ▼                       │                        │
-compile/run processors ◄────────┘                        │
+covac runs processors ◄────────┘                        │
          │                                                │
          └─ metadata + generated declarations             │
                            │                              │
@@ -206,7 +206,7 @@ A namespace-scope `using` declaration is part of the generated header, including
 | `ctx.addMember(...)`, `ctx.addUnit(...)` | Generate members or independent source units |
 | `ctx.insertCpp(position, code)` | Insert a raw C++ fragment at a declaration location |
 
-Annotations and processors **only run at build time**. The application links generated C++ and handwritten C++; it does not link `covac`, the annotation runner, or the annotation SDK. See [the architecture notes](docs/ARCHITECTURE.md).
+Annotations and processors **only run at build time**. The application links generated C++ and handwritten C++; it does not link `covac`, or the annotation SDK. See [the architecture notes](docs/ARCHITECTURE.md).
 
 ## Current boundaries
 

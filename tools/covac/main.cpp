@@ -84,9 +84,8 @@ Usage: covac transpile <project, src, or src/cova> -o <output-directory> [option
   --named-bundle         Emit a CMake compilation entry for named processor outputs
   --annotation-root DIR  Override the directory of host-only annotation definitions
   --annotation-list FILE  Use newline-separated host source paths from the build system
-  --annotation-include DIR  Extra host-only header directory, repeatable
   Include paths are relative to the language roots.
-  --allow-annotations    Run trusted native C++ processors on this host
+  --allow-annotations    Include annotation metadata even without project processors
   -I <path>              Extra host include directory, repeatable
   --version              Show active parser and version
 C++ include search root: <output-directory>/include
@@ -137,8 +136,6 @@ int start(int argc, char** argv) {
             annotations = directory(next());
         else if (a == "--annotation-list")
             annotation_list = fs::absolute(next());
-        else if (a == "--annotation-include")
-            opt.annotation_includes.push_back(directory(next()));
         else if (a == "-I")
             opt.includes.emplace_back(fs::absolute(next()));
         else if (a == "-o" || a == "--out")
@@ -156,7 +153,6 @@ int start(int argc, char** argv) {
     if (paths.empty()) error(opt.root.string(), "no .cova files found");
     Project p;
     if (!annotations.empty()) {
-        opt.annotation_includes.insert(opt.annotation_includes.begin(), annotations);
         host_files(annotations, annotation_list, opt);
     }
     if (linked_count()) {

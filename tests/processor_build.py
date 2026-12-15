@@ -81,8 +81,11 @@ int main() { std::cout << answer() + extra(); }""")
         unchanged = (out / "include" / "Answer.hpp").stat().st_mtime_ns
         put(ann / "Offset.hpp", "constexpr int offset = 5;")
         check(17)
+        compiler = out / "compiler/build" / ("covac.exe" if sys.platform == "win32" else "covac")
+        linked = compiler.stat().st_mtime_ns
         put(app, "#Value(x = 20) struct Test {};")
         check(30)
+        assert compiler.stat().st_mtime_ns == linked, "business edit relinked the compiler"
         put(proc, proc_text.replace("value + offset", "value - offset"))
         check(20)
         assert (out / "include" / "Answer.hpp").stat().st_mtime_ns == unchanged
