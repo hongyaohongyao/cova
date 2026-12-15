@@ -2288,6 +2288,19 @@ int test() {
         self.generate("--allow-annotations")
         self.build_run()
 
+    def test_qualified_call_in_direct_initializer_tracks_header(self):
+        self.put("Paths.cova", "namespace save_paths { int normalize_source_io_path(int p) { return p; } }")
+        self.put("Read.cova", """
+            struct ReadFile { ReadFile(int, bool) {} };
+            template<class T> void read(int path) {
+                ReadFile in(save_paths::normalize_source_io_path(path), true);
+            }
+        """)
+        self.put("main.cpp", "#include <Read.hpp>\nint main() { read<int>(1); }")
+        self.generate()
+        self.assertIn("#include <Paths.hpp>", (self.out / "include/Read.hpp").read_text())
+        self.build_run()
+
     def test_cpp_nested_templates_and_exported_entry(self):
         self.put("abi.hpp", "#pragma once\n#define PROJECT_API\n")
         self.put("Entry.cova", r"""

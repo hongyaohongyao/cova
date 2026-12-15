@@ -4,20 +4,20 @@ const CPP = require('../third_party/tree-sitter-cpp/grammar');
 
 module.exports = grammar(CPP, {
   name: 'cpp',
+  // Preserve the upstream qualified_identifier rule. Only branch when a
+  // possible function template name is followed by template arguments.
+  conflicts: ($, base) => base.map(group => group.map(rule =>
+    rule.name === 'template_function' ? $._template_id : rule)),
   rules: {
-    // Keep plain qualified names neutral until template arguments are resolved.
-    qualified_identifier: $ => seq(
-      $._scope_resolution,
-      field('name', choice(
-        alias($.dependent_identifier, $.dependent_name),
-        $.qualified_identifier,
-        $.template_function,
-        seq(optional('template'), $.identifier),
-        $.operator_name,
-        $.destructor_name,
-        $.pointer_type_declarator,
-      )),
-    ),
+    // Keep the template path alive before reducing nested arguments. Cancel
+    // that head bonus on completion so it doesn't accumulate across calls.
+    _template_id: $ => prec.dynamic(1, $.identifier),
+    template_function: $ => prec.dynamic(-1, seq(
+      field('name', $._template_id),
+      field('arguments', $.template_argument_list),
+    )),
+    // Prefer nested type arguments over interpreting them as function names.
+    template_type: ($, base) => prec.dynamic(1, base),
     // Functional conversion with a decltype-specifier.
     call_expression: ($, base) => choice(base, seq(
       field('function', $.decltype), field('arguments', $.argument_list),

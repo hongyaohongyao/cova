@@ -20,7 +20,7 @@ An optional first argument specifies the CLI executable. The script downloads tr
 - [grammar.js](grammar.js) contains only Cova syntax. Processor names do not require parser regeneration.
 - On upgrade, drop upstreamed overrides and run [the CST checks](../tests/cpp_grammar.cpp) and the integration suite. Update the licenses for changed upstream sources.
 
-Plain qualified names have no extra dynamic precedence in Cova. This keeps the template interpretation of calls such as `std::make_shared<std::vector<Ptr<T>>>()` viable with the upstream Tree-sitter runtime. Deeper nesting can still exceed its parse limit. Check both template calls and relational expressions when rebasing this rule.
+Keep upstream dynamic precedence for plain qualified names. In `ReadFile in(save_paths::normalize_source_io_path(path), true);` the initializer must contain a call, not a parameter declaration. The hidden template head preserves the alternative for `std::make_shared<std::vector<Ptr<T>>>()` while parsing nested arguments. The completed function cancels its head bonus. Template types receive their own preference. Check CST shape as well as syntax errors when rebasing.
 
 Upstream c009222 reports ERROR or MISSING on these declarations. Keep them covered when rebasing the grammar.
 

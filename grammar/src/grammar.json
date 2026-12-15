@@ -14387,25 +14387,29 @@
       ]
     },
     "template_type": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_type_identifier"
+      "type": "PREC_DYNAMIC",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "name",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_type_identifier"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "arguments",
+            "content": {
+              "type": "SYMBOL",
+              "name": "template_argument_list"
+            }
           }
-        },
-        {
-          "type": "FIELD",
-          "name": "arguments",
-          "content": {
-            "type": "SYMBOL",
-            "name": "template_argument_list"
-          }
-        }
-      ]
+        ]
+      }
     },
     "template_method": {
       "type": "SEQ",
@@ -14438,25 +14442,29 @@
       ]
     },
     "template_function": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
+      "type": "PREC_DYNAMIC",
+      "value": -1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "name",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_template_id"
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "arguments",
+            "content": {
+              "type": "SYMBOL",
+              "name": "template_argument_list"
+            }
           }
-        },
-        {
-          "type": "FIELD",
-          "name": "arguments",
-          "content": {
-            "type": "SYMBOL",
-            "name": "template_argument_list"
-          }
-        }
-      ]
+        ]
+      }
     },
     "template_argument_list": {
       "type": "SEQ",
@@ -17807,25 +17815,29 @@
                 "name": "template_function"
               },
               {
-                "type": "SEQ",
-                "members": [
-                  {
-                    "type": "CHOICE",
-                    "members": [
-                      {
-                        "type": "STRING",
-                        "value": "template"
-                      },
-                      {
-                        "type": "BLANK"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "identifier"
-                  }
-                ]
+                "type": "PREC_DYNAMIC",
+                "value": 1,
+                "content": {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "template"
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "identifier"
+                    }
+                  ]
+                }
               },
               {
                 "type": "SYMBOL",
@@ -18465,6 +18477,14 @@
       "named": true,
       "value": "namespace_identifier"
     },
+    "_template_id": {
+      "type": "PREC_DYNAMIC",
+      "value": 1,
+      "content": {
+        "type": "SYMBOL",
+        "name": "identifier"
+      }
+    },
     "annotation_arguments": {
       "type": "SEQ",
       "members": [
@@ -18741,21 +18761,21 @@
       "extension_expression"
     ],
     [
-      "template_function",
+      "_template_id",
       "template_type"
     ],
     [
-      "template_function",
+      "_template_id",
       "template_type",
       "expression"
     ],
     [
-      "template_function",
+      "_template_id",
       "template_type",
       "qualified_identifier"
     ],
     [
-      "template_function",
+      "_template_id",
       "template_type",
       "qualified_identifier",
       "qualified_type_identifier"
@@ -18858,7 +18878,7 @@
     [
       "type_specifier",
       "template_type",
-      "template_function",
+      "_template_id",
       "expression"
     ],
     [
