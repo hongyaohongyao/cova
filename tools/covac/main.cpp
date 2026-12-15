@@ -1,4 +1,5 @@
 #include "Compiler.hpp"
+#include "cache/FileCache.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -166,15 +167,18 @@ int start(int argc, char** argv) {
         error("processor", "build covac with the project's src/annotation sources");
     }
     p.deferred = opt.allow_annotations || !opt.processors.empty();
+    cache::FileCache cache(opt.out, argv[0], p.deferred);
     for (const auto& path : paths) {
         const auto rel = path.lexically_relative(opt.root).replace_extension("").generic_string();
         if (rel.starts_with("detail/") || rel.ends_with(".fwd") ||
             rel.find_first_of("\n\r<>\"\\") != string::npos)
             error(rel, "invalid or reserved Cova include path");
         p.units.push_back({rel, {}, {}});
+        const auto version = cache::stamp(path);
         const auto text = source_text(path);
-        parse_source(p, p.units.size()-1, text, path.generic_string(), Input::business);
+        cache.parse(p, path, text, version);
     }
+    cache.finish();
     compile_project({p,opt});
     return 0;
 }

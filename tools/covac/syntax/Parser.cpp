@@ -37,7 +37,7 @@ void extract_subjects(SourceState &state) {
 
 
 // Bind processor results in source order without replacing the indexed subjects.
-void bind_subject(Decl &d, SourceContext &c, Unit &unit, bool member) {
+void bind_subject(Decl &d, BindingData &c, Unit &unit, bool member) {
     for (auto block = d.parent_block; block; block = block->parent_block) {
         unit.ordered = true;
         if (auto it = c.wraps.find(block->source_begin); it != c.wraps.end())
@@ -68,7 +68,7 @@ void bind_subject(Decl &d, SourceContext &c, Unit &unit, bool member) {
     for (auto &child : d.members)
         bind_subject(child, c, unit, true);
 }
-void bind_unit(Project &p, size_t u, SourceContext &c, size_t first) {
+void bind_unit(Project &p, size_t u, BindingData &c, size_t first) {
     auto &unit = p.units[u];
     for (size_t i = first; i < p.decls.size() && p.decls[i].unit == u; ++i)
         bind_subject(p.decls[i], c, unit, false);
@@ -89,28 +89,28 @@ void build_source(SourceState &s) {
         bind_unit(p, s.unit, s.context, s.first);
     }
     unit.ordered |= s.context.ordered_snapshot;
-    p.index_types(s.first);
+    if (s.input == Input::generated) p.index_types(s.first);
 }
 } // namespace
 
 void apply_syntax_edits(Project &p, const SyntaxEdits &edits) {
-    if (!edits.empty() && edits.rbegin()->first >= p.trees.size())
+    if (!edits.empty() && edits.rbegin()->first >= p.bindings.size())
         throw std::out_of_range("invalid syntax file");
     size_t first = 0;
-    for (size_t u = 0; u < p.trees.size(); ++u) {
-        auto &c = *p.trees[u];
+    for (size_t u = 0; u < p.bindings.size(); ++u) {
+        auto &c = p.bindings[u];
         if (auto it = edits.find(u); it != edits.end()) {
             c.document.edits.clear();
             for (const auto &patch : it->second)
                 apply_patch(c, patch_offset(patch), patch);
             finish_bindings(c);
-            c.document.order(c.syntax.file);
+            c.document.order(c.file);
         }
         while (first < p.decls.size() && p.decls[first].unit < u) ++first;
         p.units[u].ordered = false;
         bind_unit(p, u, c, first);
     }
-    p.trees.clear();
+    p.bindings.clear();
     p.syntax_snapshots.clear();
 }
 
@@ -121,11 +121,10 @@ void parse_source(Project &p, size_t unit, const string &source, const string &f
     const string wrapped = owner.empty() ? "" : prefix + source + "\n};";
     auto &document = p.sources.emplace_back();
     document.source = owner.empty() ? source : wrapped;
-    auto tree = std::make_shared<SourceContext>(document, file);
-    if (input == Input::business && p.deferred)
-        p.trees.push_back(tree);
-    auto &c = *tree;
+    SourceContext c(document, file);
     SourceState state{c, p, unit, p.decls.size(), prefix.size(), p.sources.size() - 1, file, input, ns, owner};
     build_source(state);
+    if (input == Input::business && p.deferred)
+        p.bindings.emplace_back(std::move(c));
 }
 } // namespace covac

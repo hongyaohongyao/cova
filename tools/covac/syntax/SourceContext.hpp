@@ -48,26 +48,13 @@ struct Attachment {
     vector<Node> attributes;
 };
 // The CST owns every extent. No source line scanning or keyword tokenizer.
-class SourceContext {
+class SourceContext : public BindingData {
   public:
     Tree syntax;
     vector<Attachment> subjects;
     vector<Node> tags;
-    bool ordered_snapshot = false;
-    std::set<size_t> public_includes, directives, implementation_scopes;
-    // Key wraps by tag position so nesting is independent of processor registration order.
-    struct Layer { string before, after; bool joins_next = false; };
-    std::map<size_t, std::map<size_t, vector<Layer>>> layers;
-    std::map<size_t, Subject::Wrap> wraps;
-    SourceDocument& document;
-    explicit SourceContext(SourceDocument& doc, const string &file) : syntax(doc.source, file), document(doc) {}
-    void replace(Node n, string text) {
-        // Preserve byte offsets and line numbers for SDK source ranges.
-        auto original = syntax.text(n);
-        for (size_t i = text.size(); i < original.size(); ++i)
-            text += original[i] == '\n' ? '\n' : ' ';
-        document.edits.push_back({ts_node_start_byte(n), ts_node_end_byte(n), std::move(text)});
-    }
+    std::set<size_t> implementation_scopes;
+    explicit SourceContext(SourceDocument& doc, const string &path) : BindingData(doc, path), syntax(doc.source, path) {}
     string name(Node n) const { return string(syntax.text(field(n, "name"))); }
     void collect(Node n) {
         if (ts_node_is_error(n) || ts_node_is_missing(n))
@@ -130,7 +117,7 @@ class SourceContext {
 inline uint32_t patch_offset(const Patch &patch) {
     return static_cast<uint32_t>(std::stoul(patch.target.substr(patch.target.find(':') + 1)));
 }
-void finish_bindings(SourceContext &);
+void finish_bindings(BindingData &);
 void expand(SourceContext &, cova::detail::SyntaxTree *snapshot);
-void apply_patch(SourceContext &, uint32_t, const Patch &);
+void apply_patch(BindingData &, uint32_t, const Patch &);
 } // namespace covac::cst

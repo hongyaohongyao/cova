@@ -53,34 +53,32 @@ Node target(Node tag) {
     return n;
 }
 } // namespace
-void apply_patch(SourceContext &c, uint32_t begin, const Patch &patch) {
-    auto it = std::lower_bound(c.tags.begin(), c.tags.end(), begin,
-                               [](Node n, uint32_t pos) { return ts_node_start_byte(n) < pos; });
-    if (it == c.tags.end() || ts_node_start_byte(*it) != begin)
-        error(c.syntax.file, "invalid annotation handle");
-    auto tag = *it;
+void apply_patch(BindingData &c, uint32_t begin, const Patch &patch) {
+    auto it = std::lower_bound(c.annotations.begin(), c.annotations.end(), begin,
+                               [](const auto &tag, uint32_t pos) { return tag.begin < pos; });
+    if (it == c.annotations.end() || it->begin != begin)
+        error(c.file, "invalid annotation handle");
     if (op::wraps(patch.kind)) {
-        auto n = target(tag);
-        if (ts_node_is_null(n))
-            error(c.syntax.where(tag), "annotation needs a subject");
-        auto &layers = c.layers[ts_node_start_byte(n)][begin];
+        if (it->target == UINT32_MAX)
+            error(it->location, "annotation needs a subject");
+        auto &layers = c.layers[it->target][begin];
         if (patch.kind == op::Begin) layers.push_back({patch.code, {}, false});
         else {
-            if (layers.empty()) error(c.syntax.where(tag), "unmatched wrap");
+            if (layers.empty()) error(it->location, "unmatched wrap");
             layers.back().after = patch.code;
             layers.back().joins_next = patch.kind == op::Continue;
         }
         return;
     }
     if (!c.directives.insert(begin).second)
-        error(c.syntax.where(tag), "duplicate directive");
+        error(it->location, "duplicate directive");
     if (patch.kind == op::Include)
         c.public_includes.insert(begin);
-    c.replace(tag, patch.code);
+    c.replace(begin, it->end, patch.code);
 }
 // Retained function bodies and implementation-only sections are source slices.
 // Materialize their block boundaries from the same wraps as structured declarations.
-void bind_wraps(SourceContext &c) {
+void bind_wraps(BindingData &c) {
     for (auto &[pos, tags] : c.layers) {
         auto &wrap = c.wraps[pos];
         for (auto &[_, layers] : tags)
@@ -95,16 +93,13 @@ void bind_wraps(SourceContext &c) {
         for (auto &part : parts) if (!part.empty()) out += part + "\n";
         return out;
     };
-    for (auto &item : c.subjects) {
-        if (ts_node_symbol(item.node) != symbol("annotation_block")) continue;
-        auto pos = ts_node_start_byte(item.node);
-        if (c.implementation_scopes.contains(pos)) continue;
-        auto body = field(item.node, "body");
+    for (const auto &block : c.blocks) {
+        auto pos = block.begin;
         if (!c.wraps.contains(pos))
-            error(c.syntax.where(item.node), "annotation needs a subject or a block processor");
+            error(block.location, "annotation needs a subject or a block processor");
         const auto &wrap = c.wraps.at(pos);
-        c.replace(ts_node_child(body, 0), lines(wrap.before));
-        c.replace(ts_node_child(body, ts_node_child_count(body) - 1), lines(wrap.after));
+        c.replace(block.open, block.open+1, lines(wrap.before));
+        c.replace(block.close, block.close+1, lines(wrap.after));
     }
 }
 void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
@@ -127,6 +122,8 @@ void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
     for (size_t i = 0; i < c.tags.size(); ++i) {
         auto tag = c.tags[i];
         auto n = target(tag);
+        c.annotations.push_back({ts_node_start_byte(tag), ts_node_end_byte(tag),
+                                 ts_node_is_null(n) ? UINT32_MAX : ts_node_start_byte(n), c.syntax.where(tag)});
         auto found = ts_node_is_null(n) ? subjects.end() : subjects.find(ts_node_start_byte(n));
         if (found != subjects.end())
             tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);
@@ -150,6 +147,13 @@ void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
             found->second->attributes.push_back(tag);
         }
     }
+    for (auto &item : c.subjects) {
+        if (ts_node_symbol(item.node) != symbol("annotation_block")) continue;
+        auto pos = ts_node_start_byte(item.node);
+        if (c.implementation_scopes.contains(pos)) continue;
+        auto body = field(item.node, "body");
+        c.blocks.push_back({pos, ts_node_start_byte(body), ts_node_end_byte(body)-1, c.syntax.where(item.node)});
+    }
     if (snapshot) {
         *snapshot = std::move(tree);
     } else {
@@ -168,13 +172,13 @@ void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
         finish_bindings(c);
         return;
     }
-    for (auto tag : c.tags) c.replace(tag, "");
+    for (const auto &tag : c.annotations) c.replace(tag.begin, tag.end, "");
 }
 
-void finish_bindings(SourceContext &c) {
+void finish_bindings(BindingData &c) {
     bind_wraps(c);
-    for (auto tag : c.tags)
-        if (!c.directives.contains(ts_node_start_byte(tag)))
-            c.replace(tag, "");
+    for (const auto &tag : c.annotations)
+        if (!c.directives.contains(tag.begin))
+            c.replace(tag.begin, tag.end, "");
 }
 } // namespace covac::cst

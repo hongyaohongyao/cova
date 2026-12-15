@@ -37,7 +37,7 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 
 [How .hpp and .cpp splitting works · 匿名块与循环依赖](how_splitting_work.md)
 
-1. **Parse each Cova buffer once** with Tree-sitter. Collect CST subjects, their source ranges and attached annotations. Generated member fragments use a class context.
+1. **Parse each uncached Cova buffer once** with Tree-sitter. Collect CST subjects, their source ranges and attached annotations. Generated member fragments use a class context.
 2. **Build the immutable SDK snapshot** from CST subjects and source buffers. Bind typed user arguments to declarations. Keep syntax annotations in the CST so paths and conditional expressions are never evaluated as host C++ arguments.
 3. **Run one processor round**. The project compiler invokes the built-in and project processors sequentially on the same snapshot with separate patch buffers. After all invocations succeed, merge syntax edits, bind wrappers and directives to existing subjects, then merge SDK insertions and generated units. No processor sees another processor’s output in this round.
 4. **Split definitions** after the changes have been applied. Record which projections each subject participates in and resolve class-local result types against the updated member lists.
@@ -47,6 +47,14 @@ The include roots omit both the `cova/` and `cpp/` language directories. Generat
 Subject scopes retain their parent and wrap layers independently of the declaration indexes used for lookup. Both outputs project these same origins. A record owns its members in the declaration projection and becomes an anonymous, brace-free container in the implementation projection. Connected siblings are pruned together. Wrappers are ordered by source offset, so the order of processor registration does not determine nesting. Retained inline bodies and implementation-only source slices use the same layers at their CST boundaries. No processor runs during projection.
 
 Generated text can be inspected under the build tree. A Processor submitting `insertCpp()` raw fragments is responsible for ensuring they form valid C++ and have the necessary includes; raw fragments do not acquire special language semantics.
+
+## File cache
+
+[FileCache](../tools/covac/cache/FileCache.hpp) stores one local record per business source under `<output>/.covac-cache/`. The generated-file manifest excludes these records. Delete the cache directory to force a fresh parse. The CLI reports input hits and misses, excluding processor-generated units.
+
+A hit requires the same source path, last-write time and byte size, the same compiler executable path, last-write time and size, and the same annotation mode. Source bytes are read for range projection but are never hashed. A same-size edit with the original timestamp restored can therefore be missed. The binary payload has a separate integrity check. Missing or invalid records trigger parsing. Removed inputs are pruned on the next successful scan.
+
+[Archive](../tools/covac/cache/Archive.hpp) stores file-local subjects and imports before type indexing. It restores document references, block identity and declaration positions for the current input order. In project mode it also stores the SDK CST projection and [annotation coordinates](../tools/covac/model/BindingData.hpp). The raw Tree-sitter tree can be released immediately after extraction. Each invocation still indexes types, runs project processors, plans dependencies and renders outputs. CMake and SCons continue to own native compilation.
 
 ## Ownership across phases
 
@@ -69,7 +77,7 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 | Change phase order | [Compiler.cpp](../tools/covac/Compiler.cpp) | The project and explicit phase results |
 | Plan dependencies, render or write files | [Planner](../tools/covac/dependency/Planner.cpp), [Emitter](../tools/covac/emit/Emitter.cpp), [FileWriter](../tools/covac/emit/FileWriter.cpp) | Subject references, unit plans and rendered files respectively |
 
-The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor<T>` interface. [The bridge](../tools/covac/syntax/Bindings.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. [Execute.cpp](../tools/covac/processor/Execute.cpp) moves these records into the in-memory SDK snapshot and iterates the registry once. No executable or snapshot file is generated during transpilation.
+The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor<T>` interface. [The bridge](../tools/covac/syntax/Bindings.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. [Execute.cpp](../tools/covac/processor/Execute.cpp) moves these records into the in-memory SDK snapshot and iterates the registry once. The combined SDK snapshot stays in memory.
 
 ## Project compiler
 

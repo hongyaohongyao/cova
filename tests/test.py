@@ -1069,6 +1069,32 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations")
         self.build_run()
 
+    def test_file_cache_metadata_corruption_and_eviction(self):
+        self.put("B.cova", "struct B { int n = 1; };")
+        self.put("C.cova", "struct C { B value; };")
+        self.assertIn("0 hit, 2 miss", self.generate())
+        self.assertIn("2 hit, 0 miss", self.generate())
+        src = self.cova / "B.cova"
+        old = src.stat().st_mtime_ns
+        os.utime(src, ns=(old, old + 2000000000))
+        self.assertIn("1 hit, 1 miss", self.generate())
+        old = src.stat().st_mtime_ns
+        self.put("B.cova", "struct B { int n = 123; };")
+        os.utime(src, ns=(old, old))
+        self.assertIn("1 hit, 1 miss", self.generate())
+        self.assertIn("123", (self.out / "include/detail/B.hpp").read_text())
+        cache = self.out / ".covac-cache/B.bin"
+        data = bytearray(cache.read_bytes())
+        data[-1] ^= 1
+        cache.write_bytes(data)
+        self.assertIn("1 hit, 1 miss", self.generate())
+        self.put("A.cova", "struct A {};")
+        self.assertIn("2 hit, 1 miss", self.generate())
+        (self.cova / "A.cova").unlink()
+        self.assertIn("2 hit, 0 miss", self.generate())
+        self.assertFalse((self.out / ".covac-cache/A.bin").exists())
+        self.assertIn("0 hit, 2 miss", self.generate("--allow-annotations"))
+
     def test_deferred_body_ranges_keep_wraps_and_processor_positions(self):
         self.put("Edit.cpp", """struct Edit : cova::Processor<Edit> {
             void process(cova::Context& ctx) override {
@@ -1087,6 +1113,7 @@ struct Verify : cova::Processor<Verify> {
         self.put("main.cpp", """#include <Calc.hpp>
         int main() { return Calc{}.run() != 9 || Calc{}.next() != 6; }""")
         self.generate("--allow-annotations")
+        self.assertIn("1 hit, 0 miss", self.generate("--allow-annotations"))
         self.build_run()
 
     def test_insert_cpp_same_line_overloads_and_free_function_bodies(self):

@@ -1,13 +1,13 @@
 #pragma once
 #include <deque>
+#include "model/BindingData.hpp"
 #include "model/SourceFile.hpp"
 #include "processor/detail/cst.hpp"
 
 namespace covac {
-namespace cst { class SourceContext; }
 struct Project {
     bool deferred = false;
-    vector<std::shared_ptr<cst::SourceContext>> trees;
+    vector<cst::BindingData> bindings;
     vector<Unit> units;
     vector<Decl> decls;
     vector<cova::detail::SyntaxTree> syntax_snapshots;
