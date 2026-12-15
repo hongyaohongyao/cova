@@ -191,39 +191,35 @@ function(cova_target_sources target)
     set(stamp "${out}.stamp")
     set(spec "${root}\n${tool}\n${options}\n${inputs}\n${ARG_DEPENDS}\n${native_headers}\n${annotation_inputs}\n${sdk_headers}\n")
     file(CONFIGURE OUTPUT "${manifest}" CONTENT "@spec@" @ONLY)
-    if(ARG_ALLOW_ANNOTATIONS AND host_sources)
+    set(host_steps)
+    set(host_inputs)
+    if(ARG_ALLOW_ANNOTATIONS AND host_sources AND TARGET cova_syntax AND NOT ARG_HOST_COVAC)
         set(plugin "${target}_processors")
-        if(CMAKE_CROSSCOMPILING OR NOT ARG_HOST_CXX STREQUAL CMAKE_CXX_COMPILER)
-            # A target compiler cannot build a module for the build host.
-            include(ExternalProject)
-            set(dir "${out}/compiler/build")
-            set(suffix .so)
-            if(CMAKE_HOST_WIN32)
-                set(suffix .dll)
-            endif()
-            string(REPLACE ";" "|" dirs "${host_includes}")
-            ExternalProject_Add(${plugin}
-                SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host" BINARY_DIR "${dir}"
-                CMAKE_ARGS "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}" "-DANNOTATIONS=${annotation_dir}"
-                    "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DENCODED_DIRS=${dirs}"
-                BUILD_ALWAYS YES INSTALL_COMMAND "" BUILD_BYPRODUCTS "${dir}/processors${suffix}")
-            list(APPEND tool_dep "${plugin}" "${dir}/processors${suffix}")
-            list(APPEND options --processors "${dir}/processors${suffix}")
-        else()
-            cova_processors("${plugin}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}")
-            target_include_directories("${plugin}" PRIVATE ${host_includes})
-            if(MSVC AND ARG_HOST_COVAC)
-                set_property(TARGET "${plugin}" PROPERTY MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
-            endif()
-            list(APPEND tool_dep "${plugin}")
-            list(APPEND options --processors "$<TARGET_FILE:${plugin}>")
+        cova_processors("${plugin}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}"  )
+        target_include_directories("${plugin}" PRIVATE ${ARG_ANNOTATION_INCLUDE_DIRS})
+        list(APPEND tool_dep "${plugin}")
+        list(APPEND options --processors "$<TARGET_FILE:${plugin}>")
+    elseif(ARG_ALLOW_ANNOTATIONS AND host_sources)
+        set(host "${out}/compiler")
+        set(host_project "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host")
+        set(host_inputs "${host_project}/CMakeLists.txt" "${host_project}/../Processors.cmake")
+        set(suffix .so)
+        if(CMAKE_HOST_WIN32)
+            set(suffix .dll)
         endif()
+        string(REPLACE ";" "|" encoded_dirs "${host_includes}")
+        set(host_steps
+            COMMAND "${CMAKE_COMMAND}" -S "${host_project}" -B "${host}/build" -G "${CMAKE_GENERATOR}"
+                "-DENCODED_DIRS=${encoded_dirs}" "-DCOMPILER=${tool}" "-DANNOTATIONS=${annotation_dir}" "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}"
+            COMMAND "${CMAKE_COMMAND}" --build "${host}/build" --config Release)
+        list(APPEND options --processors "${host}/build/processors${suffix}")
     endif()
     add_custom_command(OUTPUT "${stamp}"
         BYPRODUCTS ${cpp} ${headers}
+        ${host_steps}
         COMMAND "${tool}" transpile "${root}" -o "${out}" --fixed-cpp-outputs ${options}
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
-        DEPENDS ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
+        DEPENDS ${host_inputs} ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
                 "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" ${ARG_DEPENDS}
         COMMENT "Generating Cova headers and C++ for ${target}"
         VERBATIM)

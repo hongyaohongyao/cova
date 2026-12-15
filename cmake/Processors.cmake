@@ -35,10 +35,14 @@ function(cova_processors target root sdk standard)
             string(APPEND code "static const ::cova::detail::Registration native_entry(${index}, \"${file}\", &process);\n")
         endif()
         file(CONFIGURE OUTPUT "${dir}/${index}.cpp" CONTENT "${code}" @ONLY)
+        # Track the included implementation even with localized MSVC /showIncludes.
+        set_property(SOURCE "${dir}/${index}.cpp" APPEND PROPERTY OBJECT_DEPENDS "${root}/${file}")
         list(APPEND sources "${dir}/${index}.cpp")
     endforeach()
     file(CONFIGURE OUTPUT "${dir}/entry.cpp" CONTENT
-        "#define COVA_PLUGIN_ENTRY ${names}\n#include <Plugin.hpp>\n" @ONLY)
+ "#define COVA_PLUGIN_ENTRY ${names}
+#include <Plugin.hpp>
+" @ONLY)
     add_library(${target} MODULE "${dir}/entry.cpp" ${sources})
     set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME processors
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES

@@ -5,7 +5,6 @@ from SCons.Script import ARGUMENTS, Default, Environment, Exit
 root = Path(ARGUMENTS["annotations"]).resolve(strict=True)
 sdk = Path(ARGUMENTS["sdk"]).resolve(strict=True)
 env = Environment(CPPPATH=[str(sdk), str(root)], SHLIBPREFIX="")
-env.Decider("content")
 if env["PLATFORM"] == "win32":
     env.Append(CXXFLAGS=["/MD", "/O2", "/EHsc", "/bigobj", "/utf-8", "/std:c++17"])
 else:

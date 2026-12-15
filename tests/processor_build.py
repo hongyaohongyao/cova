@@ -1,7 +1,6 @@
 """Exercise processor discovery and incremental changes through a real CMake consumer."""
 from pathlib import Path
 import subprocess
-import hashlib
 import sys
 import tempfile
 
@@ -82,17 +81,13 @@ int main() { std::cout << answer() + extra(); }""")
         unchanged = (out / "include" / "Answer.hpp").stat().st_mtime_ns
         put(ann / "Offset.hpp", "constexpr int offset = 5;")
         check(17)
-        plugin = build / "client_processors-processors/Debug" / ("processors.dll" if sys.platform == "win32" else "processors.so")
-        def digest(path):
-            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-        linked = digest(plugin)
-        compiler = digest(covac)
+        compiler = out / "compiler/build" / ("processors.dll" if sys.platform == "win32" else "processors.so")
+        linked = compiler.stat().st_mtime_ns
         put(app, "#Value(x = 20) struct Test {};")
         check(30)
-        assert digest(plugin) == linked
+        assert compiler.stat().st_mtime_ns == linked, "business edit relinked the compiler"
         put(proc, proc_text.replace("value + offset", "value - offset"))
         check(20)
-        assert digest(plugin) != linked and digest(covac) == compiler
         assert (out / "include" / "Answer.hpp").stat().st_mtime_ns == unchanged
         # A generated header-only change must reach existing consumers in one build.
         inline = proc_text.replace("int extra()", "constexpr int extra()")

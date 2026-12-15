@@ -83,10 +83,6 @@ build/covac.exe transpile . -o out --processors build/processors-processors/Rele
 
 After editing a processor repeat only the last two commands. For a business-only edit repeat the last command. [Processors.cmake](../cmake/Processors.cmake) and [Processors.scons](../scons/Processors.scons) compile each source as a separate translation unit and link a module. [SCons integration](../scons/cova_scons.py) builds the host tool with CMake and the plugin with SCons before application include scanning. The executable has no build dependency on the plugin.
 
-### Incremental processor builds
-
-CMake declares a MODULE target. Its native generator tracks compilation and link dependencies. SCons uses SharedLibrary and its built-in content decider. Cova maintains no separate cache or input fingerprints. Only cross builds or an explicitly different host compiler require a separate native toolchain build.
-
 `--processors` loads an explicit trusted path. Loading executes library initializers before any compatibility checks. The SDK's `Processor<T>` registrars populate a module-local registry. The exported `cova_processors_v1` returns a descriptor with an ABI tag, relative source names and callbacks. [Plugin.cpp](../tools/covac/processor/Plugin.cpp) checks the tag and file list before transferring registrations. The module remains loaded for the CLI process lifetime. Use matching architecture, SDK, C++ toolchain and shared runtime. The entry uses C linkage, but callbacks exchange C++ objects. This is not a compiler-independent C API.
 
 Native headers supply shared types and helpers. Cova business sources remain separate from the host. Generated fragments cannot introduce new user annotations and use built-ins in process.

@@ -1,6 +1,5 @@
 """Run with python3 tests/test.py ./build/covac [g++|clang++|cl]."""
 import os
-import hashlib
 import re
 import shutil
 from pathlib import Path
@@ -276,7 +275,7 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations", "--sdk", sdk)
         self.build_run()
 
-    def test_processor_dialect_rebuilds_plugin(self):
+    def test_processor_dialect_rebuilds_linked_compiler(self):
         self.put("Standard.hpp", """#pragma once
             #ifdef _MSVC_LANG
             constexpr long language = _MSVC_LANG;
@@ -412,11 +411,11 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations")
         tool = COVAC
         plugin = self.out / "compiler" / ("processors.dll" if sys.platform == "win32" else "processors.so")
-        before = hashlib.sha256(tool.read_bytes()).digest()
+        before = tool.stat().st_mtime_ns
         self.put("Data.cova", "#Value(42) struct Data {};")
         subprocess.run([tool, "transpile", self.project, "-o", self.out, "--processors", plugin],
                        cwd=self.tmp, env=dict(os.environ, PATH=""), check=True)
-        self.assertEqual(before, hashlib.sha256(tool.read_bytes()).digest())
+        self.assertEqual(before, tool.stat().st_mtime_ns)
         self.assertIn("int n = 42", (self.out/"include/detail/Data.hpp").read_text())
         self.assertFalse((self.out/"host").exists())
 

@@ -35,7 +35,7 @@ if "--allow-annotations" in args:
     if any(ann.rglob("*.cpp")):
         host = Path(args[args.index("-o")+1]).resolve() / "compiler"
         run("cmake", "-S", root / "cmake/host", "-B", host, "-G", "Ninja",
-            "-DANNOTATIONS="+ann.as_posix(),
+            "-DCOMPILER="+Path(args[0]).resolve().as_posix(), "-DANNOTATIONS="+ann.as_posix(),
             "-DCOVA_PROCESSOR_MANIFEST="+manifest, "-DSDK="+str(sdk), "-DHOST_STD="+std, "-DCMAKE_CXX_COMPILER="+cxx,
             "-DCMAKE_CXX_COMPILER_WORKS=1")
         run("cmake", "--build", host, "--parallel", "2")
