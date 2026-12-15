@@ -14388,7 +14388,7 @@
     },
     "template_type": {
       "type": "PREC_DYNAMIC",
-      "value": 1,
+      "value": -1,
       "content": {
         "type": "SEQ",
         "members": [
@@ -14397,7 +14397,7 @@
             "name": "name",
             "content": {
               "type": "SYMBOL",
-              "name": "_type_identifier"
+              "name": "_template_id"
             }
           },
           {
@@ -14443,7 +14443,7 @@
     },
     "template_function": {
       "type": "PREC_DYNAMIC",
-      "value": -1,
+      "value": -2,
       "content": {
         "type": "SEQ",
         "members": [
@@ -18479,7 +18479,7 @@
     },
     "_template_id": {
       "type": "PREC_DYNAMIC",
-      "value": 1,
+      "value": 2,
       "content": {
         "type": "SYMBOL",
         "name": "identifier"
@@ -18761,21 +18761,21 @@
       "extension_expression"
     ],
     [
-      "_template_id",
+      "template_function",
       "template_type"
     ],
     [
-      "_template_id",
+      "template_function",
       "template_type",
       "expression"
     ],
     [
-      "_template_id",
+      "template_function",
       "template_type",
       "qualified_identifier"
     ],
     [
-      "_template_id",
+      "template_function",
       "template_type",
       "qualified_identifier",
       "qualified_type_identifier"
@@ -18878,12 +18878,63 @@
     [
       "type_specifier",
       "template_type",
-      "_template_id",
+      "template_function",
       "expression"
     ],
     [
       "splice_type_specifier",
       "splice_expression"
+    ],
+    [
+      "_enum_base_clause",
+      "_template_id"
+    ],
+    [
+      "template_method",
+      "_template_id"
+    ],
+    [
+      "_class_name",
+      "_template_id"
+    ],
+    [
+      "type_specifier",
+      "_template_id"
+    ],
+    [
+      "_template_id"
+    ],
+    [
+      "_template_id",
+      "expression"
+    ],
+    [
+      "_template_id",
+      "qualified_identifier"
+    ],
+    [
+      "_template_id",
+      "qualified_identifier",
+      "qualified_type_identifier"
+    ],
+    [
+      "_template_id",
+      "qualified_type_identifier"
+    ],
+    [
+      "field_expression",
+      "template_method",
+      "_template_id"
+    ],
+    [
+      "qualified_field_identifier",
+      "template_method",
+      "_template_id"
+    ],
+    [
+      "type_specifier",
+      "_template_id",
+      "expression"
     ]
   ],
   "precedences": [

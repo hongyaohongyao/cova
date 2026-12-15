@@ -4,20 +4,34 @@ const CPP = require('../third_party/tree-sitter-cpp/grammar');
 
 module.exports = grammar(CPP, {
   name: 'cpp',
-  // Preserve the upstream qualified_identifier rule. Only branch when a
-  // possible function template name is followed by template arguments.
-  conflicts: ($, base) => base.map(group => group.map(rule =>
-    rule.name === 'template_function' ? $._template_id : rule)),
+  // Both template forms reduce the same head before parsing arguments.
+  conflicts: ($, base) => {
+    const isTemplate = rule =>
+      rule.name === 'template_type' || rule.name === 'template_function';
+    const heads = base.filter(group => group.some(isTemplate)).map(group => {
+      const names = group.map(rule => isTemplate(rule) ? '_template_id' : rule.name);
+      return [...new Set(names)].map(name => $[name]);
+    });
+    return base.concat([
+      [$._enum_base_clause, $._template_id],
+      [$.template_method, $._template_id],
+      [$._class_name, $._template_id],
+      [$.type_specifier, $._template_id],
+    ], heads);
+  },
   rules: {
-    // Keep the template path alive before reducing nested arguments. Cancel
-    // that head bonus on completion so it doesn't accumulate across calls.
-    _template_id: $ => prec.dynamic(1, $.identifier),
-    template_function: $ => prec.dynamic(-1, seq(
+    // Give the shared head an early bonus, then keep a net +1 for types
+    // and zero for functions. Both name fields expose a single identifier.
+    _template_id: $ => prec.dynamic(2, $.identifier),
+    template_function: $ => prec.dynamic(-2, seq(
       field('name', $._template_id),
       field('arguments', $.template_argument_list),
     )),
     // Prefer nested type arguments over interpreting them as function names.
-    template_type: ($, base) => prec.dynamic(1, base),
+    template_type: $ => prec.dynamic(-1, seq(
+      field('name', $._template_id),
+      field('arguments', $.template_argument_list),
+    )),
     // Functional conversion with a decltype-specifier.
     call_expression: ($, base) => choice(base, seq(
       field('function', $.decltype), field('arguments', $.argument_list),
