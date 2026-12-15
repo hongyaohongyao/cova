@@ -56,11 +56,12 @@ else()
     if(MSVC)
         target_compile_options(cova_syntax PRIVATE /bigobj /utf-8)
     endif()
-    add_library(covac_core STATIC
+    add_executable(covac
         tools/covac/main.cpp
         tools/covac/Compiler.cpp
         tools/covac/dependency/Resolver.cpp
         tools/covac/split/Splitter.cpp
+        tools/covac/processor/Plugin.cpp
         tools/covac/processor/Execute.cpp
         tools/covac/processor/Apply.cpp
         tools/covac/dependency/Planner.cpp
@@ -70,17 +71,20 @@ else()
         tools/covac/syntax/Bindings.cpp
         tools/covac/syntax/Parser.cpp
     )
-    target_include_directories(covac_core PRIVATE tools/covac)
-    target_compile_features(covac_core PRIVATE cxx_std_20)
-    set_target_properties(covac_core PROPERTIES CXX_EXTENSIONS OFF)
-    target_link_libraries(covac_core PRIVATE cova_syntax)
+    target_include_directories(covac PRIVATE tools/covac)
+    target_compile_features(covac PRIVATE cxx_std_20)
+    set_target_properties(covac PROPERTIES CXX_EXTENSIONS OFF)
+    target_link_libraries(covac PRIVATE cova_syntax)
     if(MSVC)
-        target_compile_options(covac_core PRIVATE /W4 /utf-8 /permissive-)
+        target_compile_options(covac PRIVATE /W4 /utf-8 /permissive-)
     else()
-        target_compile_options(covac_core PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(covac PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     include(cmake/Processors.cmake)
-    cova_compiler(covac "${COVA_ANNOTATION_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/covac/processor" 17 covac_core cova_syntax)
+    target_link_libraries(covac PRIVATE ${CMAKE_DL_LIBS})
+    if(COVA_ANNOTATION_ROOT)
+        cova_processors(processors "${COVA_ANNOTATION_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/covac/processor" 17)
+    endif()
 
 endif()
 
@@ -154,7 +158,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
     endif()
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
-    install(TARGETS covac covac_core cova_syntax RUNTIME DESTINATION bin ARCHIVE DESTINATION bin)
+    install(TARGETS covac RUNTIME DESTINATION bin)
     install(FILES cmake/Processors.cmake DESTINATION share/cova/cmake)
     install(DIRECTORY tools/covac/processor/ DESTINATION share/cova/tools/covac/processor
             FILES_MATCHING PATTERN "*.hpp" PATTERN "host" EXCLUDE)

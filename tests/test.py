@@ -409,10 +409,11 @@ struct Verify : cova::Processor<Verify> {
         };""", self.annotation)
         self.put("Data.cova", "#Value(1) struct Data {};")
         self.generate("--allow-annotations")
-        tool = self.out / "compiler" / ("covac.exe" if sys.platform == "win32" else "covac")
+        tool = COVAC
+        plugin = self.out / "compiler" / ("processors.dll" if sys.platform == "win32" else "processors.so")
         before = tool.stat().st_mtime_ns
         self.put("Data.cova", "#Value(42) struct Data {};")
-        subprocess.run([tool, "transpile", self.project, "-o", self.out],
+        subprocess.run([tool, "transpile", self.project, "-o", self.out, "--processors", plugin],
                        cwd=self.tmp, env=dict(os.environ, PATH=""), check=True)
         self.assertEqual(before, tool.stat().st_mtime_ns)
         self.assertIn("int n = 42", (self.out/"include/detail/Data.hpp").read_text())

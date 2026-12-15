@@ -1,0 +1,36 @@
+"""Run in a dedicated host build directory with scons -f .../Processors.scons."""
+from pathlib import Path
+from SCons.Script import ARGUMENTS, Default, Environment, Exit
+
+root = Path(ARGUMENTS["annotations"]).resolve(strict=True)
+sdk = Path(ARGUMENTS["sdk"]).resolve(strict=True)
+env = Environment(CPPPATH=[str(sdk), str(root)], SHLIBPREFIX="")
+if env["PLATFORM"] == "win32":
+    env.Append(CXXFLAGS=["/MD", "/O2", "/EHsc", "/bigobj", "/utf-8", "/std:c++17"])
+else:
+    env.Append(CXXFLAGS=["-std=c++17", "-O2", "-fvisibility=hidden", "-fvisibility-inlines-hidden"])
+    env["SHLIBSUFFIX"] = ".so"
+
+def wrapper(name, text):
+    p = Path(name)
+    data = text.encode("utf-8")
+    if not p.exists() or p.read_bytes() != data:
+        p.write_bytes(data)
+    return name
+
+files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.cpp"))
+if not files:
+    Exit("no native processor sources")
+units = []
+for index, name in enumerate(files, 1):
+    free = name.startswith("processors/")
+    code = f"#define COVA_SOURCE_INDEX {index}\n#include <annotation.hpp>\n"
+    if free:
+        code += "static void process(cova::Context&);\n"
+    code += f'#include "{root.as_posix()}/{name}"\n'
+    if free:
+        code += f'static const ::cova::detail::Registration native_entry({index}, "{name}", &process);\n'
+    units.append(wrapper(f"{index}.cpp", code))
+names = "".join(f'"{name}",' for name in files)
+units.append(wrapper("entry.cpp", f"#define COVA_PLUGIN_ENTRY {names}\n#include <Plugin.hpp>\n"))
+Default(env.SharedLibrary("processors", units))

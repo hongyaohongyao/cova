@@ -7,8 +7,7 @@
 #include <utility>
 
 namespace covac {
-size_t linked_count();
-const char* linked_file(size_t);
+void load_processors(const fs::path&, const fs::path&, const Options&);
 string read_file(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) error(path.string(), "failed to open file");
@@ -82,6 +81,7 @@ Usage: covac transpile <project, src, or src/cova> -o <output-directory> [option
   --fixed-cpp-outputs    Reserve one source per unit for static build graphs
   --processor-bundles    Also emit compilation entries for nested .cpp processors
   --named-bundle         Emit a CMake compilation entry for named processor outputs
+  --processors PATH     Load this trusted native Processor library
   --annotation-root DIR  Override the directory of host-only annotation definitions
   --annotation-list FILE  Use newline-separated host source paths from the build system
   Include paths are relative to the language roots.
@@ -106,7 +106,7 @@ int start(int argc, char** argv) {
     }
     Options opt;
     opt.root = directory(argv[2]);
-    fs::path annotations, annotation_list;
+    fs::path annotations, annotation_list, plugin;
     // Only the Cova tree determines the generated public header names.
     const auto input = opt.root;
     if (fs::is_directory(input / "src/cova"))
@@ -132,6 +132,8 @@ int start(int argc, char** argv) {
             opt.processor_bundles = true;
         else if (a == "--named-bundle")
             opt.named_bundle = true;
+        else if (a == "--processors")
+            plugin = fs::absolute(next());
         else if (a == "--annotation-root")
             annotations = directory(next());
         else if (a == "--annotation-list")
@@ -155,15 +157,11 @@ int start(int argc, char** argv) {
     if (!annotations.empty()) {
         host_files(annotations, annotation_list, opt);
     }
-    if (linked_count()) {
-        if (opt.processors.size() != linked_count())
-            error("processor", "rebuild covac for this annotation directory");
-        for (size_t i=0; i<opt.processors.size(); ++i)
-            if (opt.processors[i].lexically_relative(annotations).generic_string() != linked_file(i))
-                error("processor", "annotation source list changed: rebuild covac");
+    if (!plugin.empty()) {
+        load_processors(plugin, annotations, opt);
         opt.allow_annotations = true;
     } else if (opt.allow_annotations && !opt.processors.empty()) {
-        error("processor", "build covac with the project's src/annotation sources");
+        error("processor", "supply the built plugin with --processors PATH");
     }
     p.deferred = opt.allow_annotations || !opt.processors.empty();
     for (const auto& path : paths) {
@@ -180,7 +178,7 @@ int start(int argc, char** argv) {
 }
 } // namespace covac
 
-int covac_main(int argc, char** argv) {
+int main(int argc, char** argv) {
     try {
         return covac::start(argc, argv);
     } catch (const std::exception& e) {
