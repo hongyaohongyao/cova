@@ -1,5 +1,5 @@
 #pragma once
-#include "project.hpp"
+#include "Compiler.hpp"
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -53,7 +53,7 @@ struct Edit {
 };
 
 // The CST owns every extent. No source line scanning or keyword tokenizer.
-class Context {
+class SourceContext {
   public:
     Tree syntax;
     vector<Attachment> subjects;
@@ -71,7 +71,7 @@ class Context {
         auto it = growth.upper_bound(offset);
         return offset + (it == growth.begin() ? 0 : std::prev(it)->second);
     }
-    explicit Context(const string &s, const string &file) : syntax(s, file) {}
+    explicit SourceContext(const string &s, const string &file) : syntax(s, file) {}
     void replace(Node n, string text) {
         // Preserve byte offsets and line numbers for SDK source ranges.
         auto original = syntax.text(n);
@@ -105,9 +105,9 @@ class Context {
         for (uint32_t i = 0; i < ts_node_child_count(n); ++i)
             collect(ts_node_child(n, i));
     }
-    using Handler = void (*)(Context &, Node);
-    static void subject(Context &c, Node n) { c.subjects.push_back({n, {}}); }
-    static void declaration(Context &c, Node n) {
+    using Handler = void (*)(SourceContext &, Node);
+    static void subject(SourceContext &c, Node n) { c.subjects.push_back({n, {}}); }
+    static void declaration(SourceContext &c, Node n) {
         auto cursor = ts_node_child_count(n);
         unsigned names = 0;
         for (uint32_t i = 0; i < cursor; ++i) {
@@ -124,15 +124,15 @@ class Context {
             error(c.syntax.where(n), "declare one entity per declaration");
         subject(c, n);
     }
-    static void reject(Context &c, Node n) {
+    static void reject(SourceContext &c, Node n) {
         error(c.syntax.where(n), "native preprocessor input is not Cova syntax");
     }
     // Grammar extensions in argument lists are only legal within an annotation.
-    static void operand(Context &c, Node n) {
+    static void operand(SourceContext &c, Node n) {
         if (c.tags.empty() || ts_node_end_byte(c.tags.back()) < ts_node_end_byte(n))
             error(c.syntax.where(n), "expected annotation context");
     }
-    static void annotation(Context &c, Node n) { c.tags.push_back(n); }
+    static void annotation(SourceContext &c, Node n) { c.tags.push_back(n); }
     inline static const std::map<Symbol, Handler> collectors{{symbol("annotation"), annotation},
                                                              {symbol("annotation_operand"), operand},
                                                              {symbol("declaration"), declaration},
@@ -154,7 +154,10 @@ class Context {
                                                              {symbol("preproc_include"), reject}};
 };
 
-void bind_wraps(Context &);
-void expand(Context &, string *snapshot);
-void apply_patch(Context &, uint32_t, const Patch &);
+inline uint32_t patch_offset(const Patch &patch) {
+    return static_cast<uint32_t>(std::stoul(patch.target.substr(patch.target.find(':') + 1)));
+}
+void finish_bindings(SourceContext &);
+void expand(SourceContext &, string *snapshot);
+void apply_patch(SourceContext &, uint32_t, const Patch &);
 } // namespace covac::cst

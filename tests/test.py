@@ -2212,6 +2212,31 @@ int test() {
         self.assertNotIn("HEADER_ONLY", text)
         self.build_run()
 
+    def test_syntax_edit_preserves_untouched_unit_handles_and_imports(self):
+        self.put("Edit.cpp", """
+            struct Edit : cova::Processor<Edit> {
+                void process(cova::Context& ctx) override {
+                    for (auto tag : ctx.annotations("Mark"))
+                        ctx.directive(tag, "#define MARK 1");
+                    for (const auto& m : ctx.methods("Adjust"))
+                        ctx.insertCpp(m.bodyStart(), "n += 3;");
+                    ctx.addMember("Target", "int other() { return value(4); }");
+                }
+            };
+        """, self.annotation)
+        self.put("First.cova", "#Mark\\nstruct First {};")
+        self.put("Second.cova", """
+            namespace local { struct Result { int data; }; }
+            using local::Result;
+            struct Target {
+                #Adjust
+                int value(int n) { return Result{n}.data; }
+            };
+        """)
+        self.put("main.cpp", "#include <Second.hpp>\\nint main(){return Target{}.other()!=7;}")
+        self.generate("--allow-annotations")
+        self.build_run()
+
     def test_user_wrap_runs_once_and_preserves_class_group(self):
         self.put("Envelope.cpp", """struct Envelope : cova::Processor<Envelope> {
             void process(cova::Context& ctx) override {

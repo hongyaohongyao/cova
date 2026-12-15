@@ -56,8 +56,22 @@ else()
     if(MSVC)
         target_compile_options(cova_syntax PRIVATE /bigobj /utf-8)
     endif()
-    add_executable(covac tools/covac/main.cpp tools/covac/pipeline.cpp tools/covac/builtins.cpp tools/covac/subjects.cpp tools/covac/split.cpp tools/covac/annotation.cpp
-                         tools/covac/runner.cpp tools/covac/resolution.cpp tools/covac/generator.cpp)
+    add_executable(covac
+        tools/covac/main.cpp
+        tools/covac/Compiler.cpp
+        tools/covac/dependency/Resolver.cpp
+        tools/covac/split/Splitter.cpp
+        tools/covac/processor/host/SnapshotWriter.cpp
+        tools/covac/processor/host/Host.cpp
+        tools/covac/processor/Apply.cpp
+        tools/covac/dependency/Planner.cpp
+        tools/covac/emit/Projection.cpp
+        tools/covac/emit/Emitter.cpp
+        tools/covac/emit/FileWriter.cpp
+        tools/covac/syntax/Bindings.cpp
+        tools/covac/syntax/Parser.cpp
+    )
+    target_include_directories(covac PRIVATE tools/covac)
     target_compile_features(covac PRIVATE cxx_std_20)
     set_target_properties(covac PROPERTIES CXX_EXTENSIONS OFF)
     target_link_libraries(covac PRIVATE cova_syntax)
@@ -139,6 +153,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
     install(TARGETS covac RUNTIME DESTINATION bin)
-    install(DIRECTORY tools/covac/processor/ DESTINATION share/cova/tools/covac/processor)
+    install(DIRECTORY tools/covac/processor/ DESTINATION share/cova/tools/covac/processor
+            FILES_MATCHING PATTERN "*.hpp" PATTERN "host" EXCLUDE)
     install(FILES cmake/Cova.cmake DESTINATION share/cova/cmake)
 endif()

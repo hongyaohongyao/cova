@@ -1,4 +1,4 @@
-#include "project.hpp"
+#include "model/Project.hpp"
 #include <functional>
 
 namespace covac {
@@ -79,7 +79,7 @@ void Project::resolve_types() {
                 error(scope.origin(), "cyclic type alias " + key);
             const auto target = type.alias_target;
             if (target.empty())
-                ref.is_partial = true;
+                ref.isPartial = true;
             key = lookup_type(target, type);
         }
     };
@@ -95,7 +95,7 @@ void Project::resolve_types() {
         auto resolve_node = [&](Decl &node) {
             auto bind = [&](TypeSpec &type) {
                 if (type.id.single() && local_aliases.count(type.id.leaf())) {
-                    type.is_partial = true;
+                    type.isPartial = true;
                     type.qualified.clear();
                 } else
                     resolve(type, node);

@@ -1,5 +1,5 @@
 #include "processor/detail/builtins.hpp"
-#include "cst.hpp"
+#include "SourceContext.hpp"
 #include <sstream>
 
 namespace covac::cst {
@@ -53,34 +53,34 @@ Node target(Node tag) {
     return n;
 }
 } // namespace
-void apply_patch(Context &c, uint32_t begin, const Patch &patch) {
+void apply_patch(SourceContext &c, uint32_t begin, const Patch &patch) {
     auto it = std::lower_bound(c.tags.begin(), c.tags.end(), begin,
                                [](Node n, uint32_t pos) { return ts_node_start_byte(n) < pos; });
     if (it == c.tags.end() || ts_node_start_byte(*it) != begin)
         error(c.syntax.file, "invalid annotation handle");
     auto tag = *it;
-    if (patch.kind == 'B' || patch.kind == 'A' || patch.kind == 'E') {
+    if (op::wraps(patch.kind)) {
         auto n = target(tag);
         if (ts_node_is_null(n))
             error(c.syntax.where(tag), "annotation needs a subject");
         auto &layers = c.layers[ts_node_start_byte(n)][begin];
-        if (patch.kind == 'B') layers.push_back({patch.code, {}, false});
+        if (patch.kind == op::Begin) layers.push_back({patch.code, {}, false});
         else {
             if (layers.empty()) error(c.syntax.where(tag), "unmatched wrap");
             layers.back().after = patch.code;
-            layers.back().joins_next = patch.kind == 'E';
+            layers.back().joins_next = patch.kind == op::Continue;
         }
         return;
     }
     if (!c.directives.insert(begin).second)
         error(c.syntax.where(tag), "duplicate directive");
-    if (patch.kind == 'H')
+    if (patch.kind == op::Include)
         c.public_includes.insert(begin);
     c.replace(tag, patch.code);
 }
 // Retained function bodies and implementation-only sections are source slices.
 // Materialize their block boundaries from the same wraps as structured declarations.
-void bind_wraps(Context &c) {
+void bind_wraps(SourceContext &c) {
     for (auto &[pos, tags] : c.layers) {
         auto &wrap = c.wraps[pos];
         for (auto &[_, layers] : tags)
@@ -107,7 +107,7 @@ void bind_wraps(Context &c) {
         c.replace(ts_node_child(body, ts_node_child_count(body) - 1), lines(wrap.after));
     }
 }
-void expand(Context &c, string *snapshot) {
+void expand(SourceContext &c, string *snapshot) {
     if (!snapshot && c.tags.empty())
         return;
     cova::Snapshot project;
@@ -163,11 +163,18 @@ void expand(Context &c, string *snapshot) {
             error(c.syntax.file, e.what());
         }
         for (const auto &emission : ctx.patches()) {
-            auto offset = std::stoul(emission.target.substr(emission.target.find(':') + 1));
-            apply_patch(c, uint32_t(offset), {emission.target, emission.code, emission.kind});
+            apply_patch(c, patch_offset(emission), emission);
         }
     }
-    if (!snapshot) bind_wraps(c);
+    if (!snapshot) {
+        finish_bindings(c);
+        return;
+    }
+    for (auto tag : c.tags) c.replace(tag, "");
+}
+
+void finish_bindings(SourceContext &c) {
+    bind_wraps(c);
     for (auto tag : c.tags)
         if (!c.directives.contains(ts_node_start_byte(tag)))
             c.replace(tag, "");

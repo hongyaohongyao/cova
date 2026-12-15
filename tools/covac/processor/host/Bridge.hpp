@@ -1,15 +1,11 @@
 #pragma once
-
+#include "processor/detail/patch.hpp"
 #include <filesystem>
-#include <string>
 #include <vector>
 
 namespace covac {
-struct Patch {
-    std::string owner, code;
-    char kind;
-};
-
+using Patch = cova::Emission;
+namespace op = cova::patch;
 // Native processors require a private build directory and trusted host code.
 struct Project;
 struct Options;
