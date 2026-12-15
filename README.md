@@ -153,7 +153,7 @@ set_target_properties(game PROPERTIES
 cova_target_sources(game ALLOW_ANNOTATIONS HOST_STD 11)
 ```
 
-The application can stay on C++11 while `covac` is built with C++20. Processors are linked into the project compiler on the **host** (not linked into the game); cross-compilation uses a separate native build for the tool. Set `COVA_HOST_CXX` when the host compiler cannot be discovered automatically. See [the working subproject example](examples/subproject/README.md).
+The application can stay on C++11 while `covac` is built with C++20. Processors are loaded from a native plugin on the **host** (not linked into the game); cross-compilation uses a separate native build for the tool. Set `COVA_HOST_CXX` when the host compiler cannot be discovered automatically. See [the working subproject example](examples/subproject/README.md).
 
 ## How it works
 

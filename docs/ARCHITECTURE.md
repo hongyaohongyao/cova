@@ -70,11 +70,20 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 
 The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor<T>` interface. [The bridge](../tools/covac/syntax/Bindings.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. [Execute.cpp](../tools/covac/processor/Execute.cpp) moves these records into the in-memory SDK snapshot and iterates the registry once. No executable or snapshot file is generated during transpilation.
 
-## Project compiler
+## Native processor plugins
 
-Build with `cmake -S path/to/cova -B build -DCOVA_TOOL_ONLY=ON -DCOVA_ANNOTATION_ROOT=/absolute/path/to/src/annotation` and `cmake --build build --target covac --config Release`. The project-specific `covac transpile <project> -o <output>` reads business files only at runtime.
+Build the compiler once. Build the plugin independently from the trusted project's `src/annotation`. These commands use a single-configuration Ninja build on Windows with the MSVC environment initialized.
 
-[Processors.cmake](../cmake/Processors.cmake) links one translation unit per native processor source with the compiler core. The generated entry records relative file names. Static registration runs before main, so only build processors you trust. A change to a processor recompiles its affected objects and relinks the compiler. Changing a .cova input triggers generation only. The SDK exposes annotation literals as data and unevaluated expressions as `cova::Expression`. Processor code must explicitly interpret expressions it understands.
+```sh
+cmake -S . -B build -G Ninja -DCOVA_TOOL_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DCOVA_ANNOTATION_ROOT="$PWD/src/annotation"
+cmake --build build --target covac
+cmake --build build --target processors
+build/covac.exe transpile . -o out --processors build/processors-processors/Release/processors.dll
+```
+
+After editing a processor repeat only the last two commands. For a business-only edit repeat the last command. [Processors.cmake](../cmake/Processors.cmake) and [Processors.scons](../scons/Processors.scons) compile each source as a separate translation unit and link a module. [SCons integration](../scons/cova_scons.py) builds the host tool with CMake and the plugin with SCons before application include scanning. The executable has no build dependency on the plugin.
+
+`--processors` loads an explicit trusted path. Loading executes library initializers before any compatibility checks. The SDK's `Processor<T>` registrars populate a module-local registry. The exported `cova_processors_v1` returns a descriptor with an ABI tag, relative source names and callbacks. [Plugin.cpp](../tools/covac/processor/Plugin.cpp) checks the tag and file list before transferring registrations. The module remains loaded for the CLI process lifetime. Use matching architecture, SDK, C++ toolchain and shared runtime. The entry uses C linkage, but callbacks exchange C++ objects. This is not a compiler-independent C API.
 
 Native headers supply shared types and helpers. Cova business sources remain separate from the host. Generated fragments cannot introduce new user annotations and use built-ins in process.
 
@@ -96,7 +105,7 @@ Cova tracks useful source-level information and basic declaration relationships.
 - Read generated paths from `cova-outputs.txt` after transpilation. Header-only units omit the source file by default. The CMake helper requests `--fixed-cpp-outputs` for its configure-time source list.
 - Each detail header includes its own unit's forward declarations, including qualified friends. Type dependencies distinguish pointer uses from nested names and by-value fields. A complete definition required by a field takes precedence over a forward declaration.
 
-- Annotation SDK headers are only used when building the **host** processor program.
+- The compiler and processor library both use the annotation SDK.
 - Generated C++ and handwritten C++ are built together; neither has a mandatory dependency on the SDK or `covac` binary at app runtime.
 - Keep a separate code-generation output tree **per target**, so targets don't overwrite each other's generated files.
 - Use a pinned Git submodule commit in downstream projects for reproducible builds.
