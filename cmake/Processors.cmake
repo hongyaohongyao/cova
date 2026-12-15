@@ -1,5 +1,5 @@
 # Inputs are native C++ files only. A change to a business unit never relinks covac.
-function(cova_plugin_module target root sdk standard)
+function(cova_processors target root sdk standard)
     set(files)
     if(COVA_PROCESSOR_MANIFEST)
         file(STRINGS "${COVA_PROCESSOR_MANIFEST}" entries)
@@ -19,7 +19,7 @@ function(cova_plugin_module target root sdk standard)
         file(GLOB_RECURSE files CONFIGURE_DEPENDS RELATIVE "${root}" "${root}/*.cpp")
         list(SORT files)
     endif()
-    set(dir "${WRAPPER_DIR}")
+    set(dir "${CMAKE_CURRENT_BINARY_DIR}/${target}-processors")
     set(sources)
     set(names "")
     set(index 0)
@@ -35,51 +35,17 @@ function(cova_plugin_module target root sdk standard)
             string(APPEND code "static const ::cova::detail::Registration native_entry(${index}, \"${file}\", &process);\n")
         endif()
         file(CONFIGURE OUTPUT "${dir}/${index}.cpp" CONTENT "${code}" @ONLY)
-        file(SHA256 "${root}/${file}" digest)
-        # Include the digest in the compilation command even if the source was backdated.
-        set_property(SOURCE "${dir}/${index}.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
-            "COVA_SOURCE_DIGEST_${digest}=1")
         list(APPEND sources "${dir}/${index}.cpp")
     endforeach()
-    set(entry "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PluginEntry.cpp")
-    add_library(${target} MODULE "${entry}" ${sources})
-    set_property(SOURCE "${entry}" TARGET_DIRECTORY ${target} PROPERTY COMPILE_DEFINITIONS
-        "COVA_PLUGIN_ENTRY=${names}")
+    file(CONFIGURE OUTPUT "${dir}/entry.cpp" CONTENT
+        "#define COVA_PLUGIN_ENTRY ${names}\n#include <Plugin.hpp>\n" @ONLY)
+    add_library(${target} MODULE "${dir}/entry.cpp" ${sources})
     set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME processors
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES
         LIBRARY_OUTPUT_DIRECTORY "${dir}/$<CONFIG>")
-    target_compile_definitions(${target} PRIVATE "COVA_HEADERS_${HEADER_KEY}=1")
     target_include_directories(${target} PRIVATE "${sdk}" "${root}")
     set_target_properties(${target} PROPERTIES CXX_STANDARD "${standard}" CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /bigobj /EHsc)
     endif()
-endfunction()
-
-# Always check content before asking the native generator to do any work.
-function(cova_processors target root sdk standard)
-    set(dir "${CMAKE_CURRENT_BINARY_DIR}/${target}-processors")
-    if(NOT COVA_PLUGIN_OUTPUT)
-        set(COVA_PLUGIN_OUTPUT "${dir}/$<CONFIG>")
-    endif()
-    if(NOT COVA_PLUGIN_GENERATOR)
-        set(COVA_PLUGIN_GENERATOR "${CMAKE_GENERATOR}")
-    endif()
-    if(NOT COVA_PLUGIN_CXX)
-        set(COVA_PLUGIN_CXX "${CMAKE_CXX_COMPILER}")
-    endif()
-    set(module "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
-    set(suffix .so)
-    if(CMAKE_HOST_WIN32)
-        set(suffix .dll)
-    endif()
-    set(binary "${COVA_PLUGIN_OUTPUT}/processors${suffix}")
-    add_custom_target(${target}
-        COMMAND "${CMAKE_COMMAND}" "-DROOT=${root}" "-DSDK=${sdk}" "-DSTD=${standard}"
-            "-DWRAPPERS=${dir}" "-DBINARY=${binary}" "-DGENERATOR=${COVA_PLUGIN_GENERATOR}"
-            "-DCXX=${COVA_PLUGIN_CXX}" "-DMANIFEST=${COVA_PROCESSOR_MANIFEST}"
-            "-DEXTRA=${ENCODED_DIRS}" "-DCONFIG=$<CONFIG>"
-            -P "${module}/CheckProcessors.cmake"
-        BYPRODUCTS "${binary}" VERBATIM)
-    set(${target}_FILE "${binary}" PARENT_SCOPE)
 endfunction()

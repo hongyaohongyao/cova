@@ -85,7 +85,7 @@ After editing a processor repeat only the last two commands. For a business-only
 
 ### Incremental processor builds
 
-[CheckProcessors.cmake](../cmake/CheckProcessors.cmake) hashes the processor sources, headers, build scripts and configuration and checks the module digest. On a hit it returns before invoking the native generator. On a miss each implementation digest enters its own compile command. A shared header digest invalidates all processor translation units conservatively. SCons uses its content decider with cached timestamp shortcuts disabled. The underlying native tools may still use timestamps for their own build graphs. This check covers processor builds only. It does not cache business-file parsing or replace toolchain dependency tracking for the compiler itself.
+CMake declares a MODULE target. Its native generator tracks compilation and link dependencies. SCons uses SharedLibrary and its built-in content decider. Cova maintains no separate cache or input fingerprints. Only cross builds or an explicitly different host compiler require a separate native toolchain build.
 
 `--processors` loads an explicit trusted path. Loading executes library initializers before any compatibility checks. The SDK's `Processor<T>` registrars populate a module-local registry. The exported `cova_processors_v1` returns a descriptor with an ABI tag, relative source names and callbacks. [Plugin.cpp](../tools/covac/processor/Plugin.cpp) checks the tag and file list before transferring registrations. The module remains loaded for the CLI process lifetime. Use matching architecture, SDK, C++ toolchain and shared runtime. The entry uses C linkage, but callbacks exchange C++ objects. This is not a compiler-independent C API.
 

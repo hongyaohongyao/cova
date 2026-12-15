@@ -193,13 +193,31 @@ function(cova_target_sources target)
     file(CONFIGURE OUTPUT "${manifest}" CONTENT "@spec@" @ONLY)
     if(ARG_ALLOW_ANNOTATIONS AND host_sources)
         set(plugin "${target}_processors")
-        set(COVA_PLUGIN_OUTPUT "${out}/compiler/build")
-        set(COVA_PLUGIN_CXX "${ARG_HOST_CXX}")
-        set(COVA_PROCESSOR_MANIFEST "${host_list}")
-        string(REPLACE ";" "|" ENCODED_DIRS "${host_includes}")
-        cova_processors("${plugin}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}")
-        list(APPEND tool_dep "${plugin}" "${${plugin}_FILE}")
-        list(APPEND options --processors "${${plugin}_FILE}")
+        if(CMAKE_CROSSCOMPILING OR NOT ARG_HOST_CXX STREQUAL CMAKE_CXX_COMPILER)
+            # A target compiler cannot build a module for the build host.
+            include(ExternalProject)
+            set(dir "${out}/compiler/build")
+            set(suffix .so)
+            if(CMAKE_HOST_WIN32)
+                set(suffix .dll)
+            endif()
+            string(REPLACE ";" "|" dirs "${host_includes}")
+            ExternalProject_Add(${plugin}
+                SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host" BINARY_DIR "${dir}"
+                CMAKE_ARGS "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}" "-DANNOTATIONS=${annotation_dir}"
+                    "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DENCODED_DIRS=${dirs}"
+                BUILD_ALWAYS YES INSTALL_COMMAND "" BUILD_BYPRODUCTS "${dir}/processors${suffix}")
+            list(APPEND tool_dep "${plugin}" "${dir}/processors${suffix}")
+            list(APPEND options --processors "${dir}/processors${suffix}")
+        else()
+            cova_processors("${plugin}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}")
+            target_include_directories("${plugin}" PRIVATE ${host_includes})
+            if(MSVC AND ARG_HOST_COVAC)
+                set_property(TARGET "${plugin}" PROPERTY MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+            endif()
+            list(APPEND tool_dep "${plugin}")
+            list(APPEND options --processors "$<TARGET_FILE:${plugin}>")
+        endif()
     endif()
     add_custom_command(OUTPUT "${stamp}"
         BYPRODUCTS ${cpp} ${headers}

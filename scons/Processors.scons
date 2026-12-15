@@ -1,8 +1,7 @@
 """Run in a dedicated host build directory with scons -f .../Processors.scons."""
 from pathlib import Path
-from SCons.Script import ARGUMENTS, Default, Environment, Exit, SetOption
+from SCons.Script import ARGUMENTS, Default, Environment, Exit
 
-SetOption("max_drift", -1)  # Never reuse a digest solely because the mtime matches.
 root = Path(ARGUMENTS["annotations"]).resolve(strict=True)
 sdk = Path(ARGUMENTS["sdk"]).resolve(strict=True)
 env = Environment(CPPPATH=[str(sdk), str(root)], SHLIBPREFIX="")
