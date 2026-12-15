@@ -7,6 +7,8 @@
 #include <utility>
 
 namespace covac {
+size_t linked_count();
+const char* linked_file(size_t);
 string read_file(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) error(path.string(), "failed to open file");
@@ -85,9 +87,6 @@ Usage: covac transpile <project, src, or src/cova> -o <output-directory> [option
   --annotation-include DIR  Extra host-only header directory, repeatable
   Include paths are relative to the language roots.
   --allow-annotations    Run trusted native C++ processors on this host
-  --sdk <path>           SDK include root containing annotation.hpp
-  --host-cxx <path>      Host C++ compiler executable, without arguments
-  --host-std <11|14|17|20>  C++ standard for annotation tools only (default 14)
   -I <path>              Extra host include directory, repeatable
   --version              Show active parser and version
 C++ include search root: <output-directory>/include
@@ -120,15 +119,6 @@ int start(int argc, char** argv) {
     if (opt.root.filename() == "cova" && fs::is_directory(opt.root.parent_path() / "annotation"))
         annotations = directory(opt.root.parent_path() / "annotation");
     opt.includes.push_back(opt.root);
-#ifdef _WIN32
-    opt.host = "cl";
-#endif
-    auto base = fs::absolute(argv[0]).parent_path();
-    for (auto sdk : {base / "../tools/covac/processor", base / "../share/cova/tools/covac/processor", fs::current_path() / "tools/covac/processor"})
-        if (fs::exists(sdk / "annotation.hpp")) {
-            opt.sdk = fs::weakly_canonical(sdk);
-            break;
-        }
     for (int i = 3; i < argc; ++i) {
         string a = argv[i];
         auto next = [&]() {
@@ -149,14 +139,6 @@ int start(int argc, char** argv) {
             annotation_list = fs::absolute(next());
         else if (a == "--annotation-include")
             opt.annotation_includes.push_back(directory(next()));
-        else if (a == "--host-cxx")
-            opt.host = next();
-        else if (a == "--host-std") {
-            opt.host_std = next();
-            if (opt.host_std != "11" && opt.host_std != "14" && opt.host_std != "17" && opt.host_std != "20")
-                error(a, "expected 11, 14, 17 or 20");
-        } else if (a == "--sdk")
-            opt.sdk = fs::absolute(next());
         else if (a == "-I")
             opt.includes.emplace_back(fs::absolute(next()));
         else if (a == "-o" || a == "--out")
@@ -177,6 +159,16 @@ int start(int argc, char** argv) {
         opt.annotation_includes.insert(opt.annotation_includes.begin(), annotations);
         host_files(annotations, annotation_list, opt);
     }
+    if (linked_count()) {
+        if (opt.processors.size() != linked_count())
+            error("processor", "rebuild covac for this annotation directory");
+        for (size_t i=0; i<opt.processors.size(); ++i)
+            if (opt.processors[i].lexically_relative(annotations).generic_string() != linked_file(i))
+                error("processor", "annotation source list changed: rebuild covac");
+        opt.allow_annotations = true;
+    } else if (opt.allow_annotations && !opt.processors.empty()) {
+        error("processor", "build covac with the project's src/annotation sources");
+    }
     p.deferred = opt.allow_annotations || !opt.processors.empty();
     for (const auto& path : paths) {
         const auto rel = path.lexically_relative(opt.root).replace_extension("").generic_string();
@@ -192,7 +184,7 @@ int start(int argc, char** argv) {
 }
 } // namespace covac
 
-int main(int argc, char** argv) {
+int covac_main(int argc, char** argv) {
     try {
         return covac::start(argc, argv);
     } catch (const std::exception& e) {

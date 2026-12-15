@@ -51,37 +51,6 @@ struct SyntaxTree {
     std::vector<std::string> names;
     std::vector<CstRow> nodes;
     std::vector<std::uint32_t> tags;
-    void write(std::ostream &out) const {
-        static_assert(sizeof(CstRow) == 32, "invalid CST layout");
-        out << names.size() << ' ' << nodes.size() << ' ' << tags.size() << '\n';
-        for (const auto &name : names)
-            out << name << '\n';
-        out.write(reinterpret_cast<const char *>(nodes.data()), nodes.size() * sizeof(CstRow));
-        if (!tags.empty())
-            out.write(reinterpret_cast<const char *>(tags.data()), tags.size() * sizeof(std::uint32_t));
-    }
-    void read(std::istream &in) {
-        size_t a, b, c;
-        if (!(in >> a >> b >> c) || in.get() != '\n' || !a || !b || c > b || b >= UINT32_MAX || a > 2 * b + 1)
-            throw std::runtime_error("invalid CST header");
-        names.resize(a);
-        for (auto &name : names)
-            std::getline(in, name);
-        nodes.resize(b);
-        tags.resize(c);
-        in.read(reinterpret_cast<char *>(nodes.data()), b * sizeof(CstRow));
-        if (c)
-            in.read(reinterpret_cast<char *>(tags.data()), c * sizeof(std::uint32_t));
-        for (size_t i = 0; i < b; ++i) {
-            const auto &r = nodes[i];
-            if (r.next <= i + 1 || r.next > b + 1 || r.parent > i || r.target > b || r.kind >= a ||
-                r.field >= a || r.begin > r.end)
-                throw std::runtime_error("invalid CST record");
-        }
-        for (auto id : tags)
-            if (!id || id > b)
-                throw std::runtime_error("invalid CST annotation");
-    }
 };
 } // namespace detail
 // Non-owning, valid for the lifetime of the immutable processor snapshot.

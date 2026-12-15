@@ -4,7 +4,10 @@
 
 namespace covac {
 struct Attribute {
-    string name, args, origin;
+    struct Argument { string key, kind, spelling; };
+    string name;
+    vector<Argument> args;
+    string origin;
 };
 struct TypeSpec : cova::TypeData {
     Name id; // Structured name used by the compiler's scoped lookup.

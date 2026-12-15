@@ -158,6 +158,6 @@ inline uint32_t patch_offset(const Patch &patch) {
     return static_cast<uint32_t>(std::stoul(patch.target.substr(patch.target.find(':') + 1)));
 }
 void finish_bindings(SourceContext &);
-void expand(SourceContext &, string *snapshot);
+void expand(SourceContext &, cova::detail::SyntaxTree *snapshot);
 void apply_patch(SourceContext &, uint32_t, const Patch &);
 } // namespace covac::cst

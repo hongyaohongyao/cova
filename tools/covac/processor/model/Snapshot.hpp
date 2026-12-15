@@ -4,14 +4,6 @@
 namespace cova {
 struct Snapshot {
     std::vector<detail::SyntaxTree> syntax;
-    void loadSyntax(const std::string& path, std::size_t count) {
-        std::ifstream in;
-        in.exceptions(std::ios::failbit | std::ios::badbit);
-        in.open(path.c_str(), std::ios::binary);
-        syntax.resize(count);
-        for (auto& tree : syntax) tree.read(in);
-        if (in.peek() != EOF) throw std::runtime_error("unexpected CST data");
-    }
     std::shared_ptr<SourceManager> sources = std::make_shared<SourceManager>();
     std::vector<Class> types;
     std::vector<Function> functions;

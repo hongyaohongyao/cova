@@ -12,19 +12,17 @@ inline Attribute metadata(const Tree &tree, Node tag, const string &name) {
         auto value = ts_node_named_child(args, i);
         if (ts_node_is_extra(value))
             continue;
-        if (!result.args.empty())
-            result.args += ", ";
+        string key;
         auto left = field(value, "left");
         auto right = field(value, "right");
         if (ts_node_symbol(value) == symbol("assignment_expression") && !ts_node_is_null(left) &&
             !ts_node_is_null(right)) {
-            auto key = string(tree.text(left));
+            key = string(tree.text(left));
             if (ts_node_symbol(left) != symbol("identifier") || !keys.insert(key).second)
                 error(tree.where(left), "invalid or duplicate annotation key");
-            result.args += "::cova::detail::ArgumentKey{\"" + key + "\"} = ";
             value = right;
         }
-        result.args += tree.text(value);
+        result.args.push_back({key, ts_node_type(value), string(tree.text(value))});
     }
     return result;
 }

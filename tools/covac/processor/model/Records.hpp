@@ -59,6 +59,7 @@ public:
 
 // One occurrence of a dictionary annotation. Its name is independent of C++
 // types. Values keep their host types, with string literals owned as strings.
+struct Expression { std::string spelling; };
 struct Annotation final {
     std::string name;
     std::map<std::string, detail::ArgumentValue> named;

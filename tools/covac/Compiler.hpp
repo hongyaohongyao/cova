@@ -1,12 +1,11 @@
 #pragma once
 #include "model/Project.hpp"
-#include "processor/host/Bridge.hpp"
+#include "processor/Bridge.hpp"
 
 namespace covac {
 struct Options {
-    fs::path root, out, sdk;
+    fs::path root, out;
     vector<fs::path> includes, annotation_includes;
-    string host = "c++", host_std = "14";
     bool fixed_cpp_outputs = false;
     bool allow_annotations = false, processor_bundles = false, named_bundle = false;
     fs::path processor_root;

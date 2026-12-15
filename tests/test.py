@@ -46,7 +46,7 @@ class Integration(DerivedCases, unittest.TestCase):
         return p.stdout.strip()
 
     def generate(self, *extra, src=None, error=None):
-        return self.command([COVAC, "transpile", src or self.project, "-o", self.out,
+        return self.command([sys.executable, ROOT / "tests/host_build.py", COVAC, "transpile", src or self.project, "-o", self.out,
                              "--sdk", ROOT / "tools/covac/processor", "--host-cxx", CXX, *extra], error)
 
     def build_run(self, native=None, *, standard=20):
@@ -275,7 +275,7 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations", "--sdk", sdk)
         self.build_run()
 
-    def test_host_standard_controls_runner_and_invalidates_cache(self):
+    def test_processor_dialect_rebuilds_linked_compiler(self):
         self.put("Standard.hpp", """#pragma once
             #ifdef _MSVC_LANG
             constexpr long language = _MSVC_LANG;
@@ -299,7 +299,7 @@ struct Verify : cova::Processor<Verify> {
                                 digits = 10 * digits + tag.get<int>("value", initial);
                             }
                             if (names != "ab" || digits != 47 ||
-                                cls.annotation("rules::tags::Double").get<int>(0) != 16)
+                                cls.annotation("rules::tags::Double").get<cova::Expression>(0).spelling != "8 * 2")
                                 ctx.error("unexpected annotation arguments");
                             ctx.addMember(cls.qualified, "int version = " + std::to_string(standard) + ";");
                         }
@@ -322,7 +322,7 @@ struct Verify : cova::Processor<Verify> {
                 if standard == 11 and MS_DRIVER:
                     expected = 14  # MSVC's earliest /std switch is C++14.
                 self.assertEqual(self.build_run(), str(expected))
-                runner = (self.out / "host/processors/runner.cpp").read_bytes()
+                runner = (self.out / "compiler/project_covac-processors/1.cpp").read_bytes()
                 if baseline is None:
                     baseline = runner
                 self.assertEqual(runner, baseline, "the dialect must not change generated initialization")
@@ -379,7 +379,7 @@ struct Verify : cova::Processor<Verify> {
             # Reject post-C++11 extensions in the generated host program.
             self.command([CXX, "-std=c++11", "-pedantic-errors", "-fsyntax-only",
                           "-I" + str(ROOT / "tools/covac/processor"), "-I" + str(self.annotation),
-                          self.out / "host/processors/runner.cpp"])
+                          self.out / "compiler/project_covac-processors/1.cpp"])
         self.build_run(standard=11)
 
     def test_dictionary_arguments_preserve_cpp_expressions(self):
@@ -390,9 +390,9 @@ struct Verify : cova::Processor<Verify> {
             struct Check : cova::Processor<Check> {
                 void process(cova::Context& ctx) override {
                     const cova::Annotation& tag = ctx.classes().front().annotation("Tag");
-                    auto pair = tag.get<std::pair<int, int>>("pair");
-                    if (tag.get<std::string>("text") != "a,b" || pair.first != 2 ||
-                        pair.second != 3 || tag.get<int>("n") != 4) ctx.error("argument changed");
+                    auto pair = tag.get<cova::Expression>("pair").spelling;
+                    if (tag.get<std::string>("text") != "a,b" || pair != "std::pair<int, int>{2, 3}" ||
+                        tag.get<cova::Expression>("n").spelling != "std::max(1, 4)") ctx.error("argument changed");
                 }
             };
 """, self.annotation)

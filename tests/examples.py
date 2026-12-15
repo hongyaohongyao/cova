@@ -2,6 +2,7 @@
 import difflib
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +82,7 @@ def verify(covac, cxx, update=False, godot=None):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out"
             opts = ["--sdk", ROOT / "tools/covac/processor", "--host-cxx", cxx, "--allow-annotations"]
-            run(covac, "transpile", project, "-o", out, *opts, cwd=tmp)
+            run(sys.executable, ROOT / "tests/host_build.py", covac, "transpile", project, "-o", out, *opts, cwd=tmp)
             if project.name == "godot_macro" and godot:
                 godot_run(project, out, *godot)
             elif project.name == "godot_macro":

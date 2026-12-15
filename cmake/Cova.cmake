@@ -61,23 +61,21 @@ function(cova_target_sources target)
         message(FATAL_ERROR "Cross builds with annotations require a native HOST_CXX")
     endif()
 
-    set(options --sdk "${sdk}")
+    set(options)
     if(DEFINED ARG_HOST_STD)
         if(NOT ARG_HOST_STD MATCHES "^(11|14|17|20)$")
             message(FATAL_ERROR "HOST_STD must be 11, 14, 17 or 20")
         endif()
-        list(APPEND options --host-std "${ARG_HOST_STD}")
+    else()
+        set(ARG_HOST_STD 14)
     endif()
     file(GLOB_RECURSE sdk_headers CONFIGURE_DEPENDS "${sdk}/*.hpp")
     if(ARG_ALLOW_ANNOTATIONS)
         list(APPEND options --allow-annotations)
     endif()
-    if(ARG_HOST_CXX)
-        list(APPEND options --host-cxx "${ARG_HOST_CXX}")
-    elseif(NOT CMAKE_CROSSCOMPILING)
-        list(APPEND options --host-cxx "${CMAKE_CXX_COMPILER}")
+    if(NOT ARG_HOST_CXX)
+        set(ARG_HOST_CXX "${CMAKE_CXX_COMPILER}")
     endif()
-
     target_include_directories(${target} PUBLIC "$<BUILD_INTERFACE:${out}/include>")
     # Both language roots share the same header search namespace. Only the
     # native compiler sees the generated target code.
@@ -191,11 +189,28 @@ function(cova_target_sources target)
     set(stamp "${out}.stamp")
     set(spec "${root}\n${tool}\n${options}\n${inputs}\n${ARG_DEPENDS}\n${native_headers}\n${annotation_inputs}\n${sdk_headers}\n")
     file(CONFIGURE OUTPUT "${manifest}" CONTENT "@spec@" @ONLY)
+    set(host_steps)
+    set(host_inputs)
+    if(ARG_ALLOW_ANNOTATIONS AND host_sources)
+        set(host "${out}/compiler")
+        set(host_project "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host")
+        set(host_inputs "${host_project}/CMakeLists.txt" "${host_project}/../Processors.cmake")
+        set(suffix "")
+        if(CMAKE_HOST_WIN32)
+            set(suffix .exe)
+        endif()
+        set(host_steps
+            COMMAND "${CMAKE_COMMAND}" -S "${host_project}" -B "${host}/build" -G "${CMAKE_GENERATOR}"
+                "-DCOMPILER=${tool}" "-DANNOTATIONS=${annotation_dir}" "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}"
+            COMMAND "${CMAKE_COMMAND}" --build "${host}/build" --config Release)
+        set(tool "${host}/build/covac${suffix}")
+    endif()
     add_custom_command(OUTPUT "${stamp}"
         BYPRODUCTS ${cpp} ${headers}
+        ${host_steps}
         COMMAND "${tool}" transpile "${root}" -o "${out}" --fixed-cpp-outputs ${options}
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
-        DEPENDS ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
+        DEPENDS ${host_inputs} ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
                 "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" ${ARG_DEPENDS}
         COMMENT "Generating Cova headers and C++ for ${target}"
         VERBATIM)

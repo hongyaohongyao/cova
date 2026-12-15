@@ -107,7 +107,7 @@ void bind_wraps(SourceContext &c) {
         c.replace(ts_node_child(body, ts_node_child_count(body) - 1), lines(wrap.after));
     }
 }
-void expand(SourceContext &c, string *snapshot) {
+void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
     if (!snapshot && c.tags.empty())
         return;
     cova::Snapshot project;
@@ -151,14 +151,12 @@ void expand(SourceContext &c, string *snapshot) {
         }
     }
     if (snapshot) {
-        std::ostringstream out;
-        tree.write(out);
-        *snapshot = std::move(out).str();
+        *snapshot = std::move(tree);
     } else {
         cova::Context ctx(c.syntax.file, project);
         try {
             for (const auto &entry : processors)
-                entry.invoke(ctx);
+                if (!entry.source) entry.invoke(ctx);
         } catch (const std::exception &e) {
             error(c.syntax.file, e.what());
         }

@@ -106,8 +106,6 @@ void merge_processor_outputs(Project& p, const Options& opt, const vector<vector
 } // namespace
 
 void annotate(Project& p, const Options& opt) {
-    auto host_includes = opt.annotation_includes;
-    host_includes.insert(host_includes.end(), opt.includes.begin(), opt.includes.end());
     if (opt.named_bundle) p.bundles.try_emplace(named_entry);
     if (!opt.processors.empty() && !opt.allow_annotations)
         error(opt.processors.front().string(), "processors execute native code; use --allow-annotations for trusted projects");
@@ -149,7 +147,7 @@ void annotate(Project& p, const Options& opt) {
     // The host compiler also checks argument expressions when no processor consumes them.
     if (!p.deferred) return;
     size_t executed = 0;
-    auto results = run_processors(p, opt, host_includes, executed);
+    auto results = run_processors(p, opt, executed);
     apply_syntax_edits(p, take_syntax_edits(results));
     index_snapshot();
     merge_processor_outputs(p, opt, results, targets);

@@ -1,5 +1,6 @@
 #pragma once
 #include "model/SourceFile.hpp"
+#include "processor/detail/cst.hpp"
 
 namespace covac {
 namespace cst { class SourceContext; }
@@ -8,7 +9,7 @@ struct Project {
     vector<std::shared_ptr<cst::SourceContext>> trees;
     vector<Unit> units;
     vector<Decl> decls;
-    vector<string> syntax_snapshots;
+    vector<cova::detail::SyntaxTree> syntax_snapshots;
     vector<string> sources;            // Original and generated Cova input buffers.
     std::map<string, Strings> bundles; // CMake entry -> virtual unit stems
     std::map<string, size_t> named;    // Cova-managed types only
