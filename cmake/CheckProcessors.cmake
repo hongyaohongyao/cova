@@ -6,7 +6,7 @@ set(build "${WRAPPERS}/native/${CONFIG}")
 get_filename_component(dest "${BINARY}" DIRECTORY)
 set(signature "${build}/inputs.sha256")
 string(REPLACE "|" ";" includes "${EXTRA}")
-set(inputs "${CMAKE_CURRENT_LIST_FILE}" "${CMAKE_CURRENT_LIST_DIR}/Processors.cmake"
+set(inputs "${CMAKE_CURRENT_LIST_DIR}/PluginEntry.cpp" "${CMAKE_CURRENT_LIST_FILE}" "${CMAKE_CURRENT_LIST_DIR}/Processors.cmake"
            "${CMAKE_CURRENT_LIST_DIR}/host/CMakeLists.txt")
 if(MANIFEST)
     list(APPEND inputs "${MANIFEST}")

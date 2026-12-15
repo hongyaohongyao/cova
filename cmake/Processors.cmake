@@ -41,11 +41,10 @@ function(cova_plugin_module target root sdk standard)
             "COVA_SOURCE_DIGEST_${digest}=1")
         list(APPEND sources "${dir}/${index}.cpp")
     endforeach()
-    file(CONFIGURE OUTPUT "${dir}/entry.cpp" CONTENT
- "#define COVA_PLUGIN_ENTRY ${names}
-#include <Plugin.hpp>
-" @ONLY)
-    add_library(${target} MODULE "${dir}/entry.cpp" ${sources})
+    set(entry "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PluginEntry.cpp")
+    add_library(${target} MODULE "${entry}" ${sources})
+    set_property(SOURCE "${entry}" TARGET_DIRECTORY ${target} PROPERTY COMPILE_DEFINITIONS
+        "COVA_PLUGIN_ENTRY=${names}")
     set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME processors
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES
         LIBRARY_OUTPUT_DIRECTORY "${dir}/$<CONFIG>")

@@ -159,7 +159,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT COVA_TOOL_ONLY)
     install(TARGETS covac RUNTIME DESTINATION bin)
-    install(FILES cmake/Processors.cmake cmake/CheckProcessors.cmake DESTINATION share/cova/cmake)
+    install(FILES cmake/Processors.cmake cmake/CheckProcessors.cmake cmake/PluginEntry.cpp DESTINATION share/cova/cmake)
     install(DIRECTORY tools/covac/processor/ DESTINATION share/cova/tools/covac/processor
             FILES_MATCHING PATTERN "*.hpp" PATTERN "host" EXCLUDE)
     install(FILES cmake/host/CMakeLists.txt DESTINATION share/cova/cmake/host)
