@@ -1,10 +1,12 @@
 """Run in a dedicated host build directory with scons -f .../Processors.scons."""
 from pathlib import Path
-from SCons.Script import ARGUMENTS, Default, Environment, Exit
+from SCons.Script import ARGUMENTS, Default, Environment, Exit, SetOption
 
+SetOption("max_drift", -1)  # Never reuse a digest solely because the mtime matches.
 root = Path(ARGUMENTS["annotations"]).resolve(strict=True)
 sdk = Path(ARGUMENTS["sdk"]).resolve(strict=True)
 env = Environment(CPPPATH=[str(sdk), str(root)], SHLIBPREFIX="")
+env.Decider("content")
 if env["PLATFORM"] == "win32":
     env.Append(CXXFLAGS=["/MD", "/O2", "/EHsc", "/bigobj", "/utf-8", "/std:c++17"])
 else:

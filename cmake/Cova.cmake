@@ -191,35 +191,21 @@ function(cova_target_sources target)
     set(stamp "${out}.stamp")
     set(spec "${root}\n${tool}\n${options}\n${inputs}\n${ARG_DEPENDS}\n${native_headers}\n${annotation_inputs}\n${sdk_headers}\n")
     file(CONFIGURE OUTPUT "${manifest}" CONTENT "@spec@" @ONLY)
-    set(host_steps)
-    set(host_inputs)
-    if(ARG_ALLOW_ANNOTATIONS AND host_sources AND TARGET cova_syntax AND NOT ARG_HOST_COVAC)
+    if(ARG_ALLOW_ANNOTATIONS AND host_sources)
         set(plugin "${target}_processors")
-        cova_processors("${plugin}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}"  )
-        target_include_directories("${plugin}" PRIVATE ${ARG_ANNOTATION_INCLUDE_DIRS})
-        list(APPEND tool_dep "${plugin}")
-        list(APPEND options --processors "$<TARGET_FILE:${plugin}>")
-    elseif(ARG_ALLOW_ANNOTATIONS AND host_sources)
-        set(host "${out}/compiler")
-        set(host_project "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host")
-        set(host_inputs "${host_project}/CMakeLists.txt" "${host_project}/../Processors.cmake")
-        set(suffix .so)
-        if(CMAKE_HOST_WIN32)
-            set(suffix .dll)
-        endif()
-        string(REPLACE ";" "|" encoded_dirs "${host_includes}")
-        set(host_steps
-            COMMAND "${CMAKE_COMMAND}" -S "${host_project}" -B "${host}/build" -G "${CMAKE_GENERATOR}"
-                "-DENCODED_DIRS=${encoded_dirs}" "-DCOMPILER=${tool}" "-DANNOTATIONS=${annotation_dir}" "-DSDK=${sdk}" "-DHOST_STD=${ARG_HOST_STD}" "-DCMAKE_CXX_COMPILER=${ARG_HOST_CXX}"
-            COMMAND "${CMAKE_COMMAND}" --build "${host}/build" --config Release)
-        list(APPEND options --processors "${host}/build/processors${suffix}")
+        set(COVA_PLUGIN_OUTPUT "${out}/compiler/build")
+        set(COVA_PLUGIN_CXX "${ARG_HOST_CXX}")
+        set(COVA_PROCESSOR_MANIFEST "${host_list}")
+        string(REPLACE ";" "|" ENCODED_DIRS "${host_includes}")
+        cova_processors("${plugin}" "${annotation_dir}" "${sdk}" "${ARG_HOST_STD}")
+        list(APPEND tool_dep "${plugin}" "${${plugin}_FILE}")
+        list(APPEND options --processors "${${plugin}_FILE}")
     endif()
     add_custom_command(OUTPUT "${stamp}"
         BYPRODUCTS ${cpp} ${headers}
-        ${host_steps}
         COMMAND "${tool}" transpile "${root}" -o "${out}" --fixed-cpp-outputs ${options}
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
-        DEPENDS ${host_inputs} ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
+        DEPENDS ${tool_dep} ${inputs} ${annotation_inputs} ${native_headers} "${manifest}" ${sdk_headers}
                 "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" ${ARG_DEPENDS}
         COMMENT "Generating Cova headers and C++ for ${target}"
         VERBATIM)
