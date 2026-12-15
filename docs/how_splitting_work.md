@@ -54,9 +54,9 @@ Guarded [wrap]                       Guarded [wrap]                 AnonymousBlo
 
 ### 从源码跟踪一个方法
 
-1. [project.hpp](../tools/covac/project.hpp) 中 `Decl` 是 `Subject` 的别名。`members` 表示成员归属，`parent_block` 记录外围块，`wrap` 保存前后文本和兄弟连接标记。`header`、`impl` 分别保存两个输出方向的文本。
-2. [split.cpp](../tools/covac/split.cpp) 的 `split()` 先递归拆成员。方法的实现签名在这里组装。即使类自己没有 `impl`，其成员仍可能有实现。
-3. [generator.cpp](../tools/covac/generator.cpp) 的 `project_definition()` 先调用 `append(s, true)`，再递归处理成员，最后才判断当前主体的 `impl` 是否为空。若把空实现判断提前到递归之前，普通类的所有方法都会丢失。
+1. [Subject.hpp](../tools/covac/model/Subject.hpp) 中 `Decl` 是 `Subject` 的别名。`members` 表示成员归属，`parent_block` 记录外围块，`wrap` 保存前后文本和兄弟连接标记。`header`、`impl` 分别保存两个输出方向的文本。
+2. [Splitter.cpp](../tools/covac/split/Splitter.cpp) 的 `split()` 先递归拆成员。方法的实现签名在这里组装。即使类自己没有 `impl`，其成员仍可能有实现。
+3. [Projection.cpp](../tools/covac/emit/Projection.cpp) 的 `project_definition()` 先调用 `append(s, true)`，再递归处理成员，最后才判断当前主体的 `impl` 是否为空。若把空实现判断提前到递归之前，普通类的所有方法都会丢失。
 4. `ProjectedSubject::append()` 在实现侧把记录类型映射成 `Kind::AnonymousBlock`，保留指向原主体的 `origin`。外围显式块由 `scope()` 沿 `parent_block` 恢复为 `Kind::Block`。两者来源不同，可以嵌套。
 5. `contents()` 递归收集子节点文本，再从 `origin->wrap` 读取包裹。裁剪和包裹依赖层级与内容，单独一个 `AnonymousBlock` 枚举值并不会生成指令。若所有成员都留在头文件，实现侧的空分组随之消失。
 
@@ -69,15 +69,15 @@ Guarded [wrap]                       Guarded [wrap]                 AnonymousBlo
 | `ctx.insertCpp(method.bodyStart(), code)` | 方法体开头 | `function_text()` 只在真正有函数体的一侧插入 |
 | `ctx.addMember(cls.qualified, code)` | 新成员 | 与已有成员一起参与拆分与依赖分析 |
 
-插入位置由 [annotation.cpp](../tools/covac/annotation.cpp) 的 `insert_cpp()` 记录。投影时不重新执行 Processor。更多接口见 [注入方式](syntax.md#processor-注入方式)。
+插入位置由 [Apply.cpp](../tools/covac/processor/Apply.cpp) 的 `insert_cpp()` 记录。投影时不重新执行 Processor。更多接口见 [注入方式](syntax.md#processor-注入方式)。
 
 ### 为什么有时必须保留空块
 
-若 `#if` 内只有声明，`#else` 内才有函数体，实现侧必须保留空的首分支，否则条件就变了。[DirectiveProcessor](../tools/covac/processor/detail/builtins.hpp) 识别相邻分支，给非末分支设置 `joinsNext = true`，只在末尾补 `#endif`。生成器只看 `joins_next`，连续兄弟中任一有内容就保留整组。其他 Processor 也可以使用这一机制。Cova 源码手写 `#endif` 会被拒绝。
+若 `#if` 内只有声明，`#else` 内才有函数体，实现侧必须保留空的首分支，否则条件就变了。[DirectiveProcessor](../tools/covac/processor/builtin/DirectiveProcessor.hpp) 识别相邻分支，给非末分支设置 `joinsNext = true`，只在末尾补 `#endif`。生成器只看 `joins_next`，连续兄弟中任一有内容就保留整组。其他 Processor 也可以使用这一机制。Cova 源码手写 `#endif` 会被拒绝。
 
 ## 2. 为什么文件互相引用仍能编译
 
-[OutputPlan](../tools/covac/generator.cpp) 按限定名维护类型依赖。需要完整定义的边才约束类型定义顺序。文件名互相出现不代表对象布局存在循环。
+[Planner](../tools/covac/dependency/Planner.cpp) 按限定名维护类型依赖。需要完整定义的边才约束类型定义顺序。文件名互相出现不代表对象布局存在循环。
 
 **cycle/A.cova**
 
@@ -109,7 +109,7 @@ struct B { A owner; int value = 7; };
 
 ### 如何决定保留哪些 include
 
-1. `OutputPlan::scan()` 区分声明、签名、函数体和实现中的引用。`Needs::add()` 合并同一目标的要求。按值字段、基类等必须完整的使用优先于仅需声明的使用。
+1. `Planner::scan()` 区分声明、签名、函数体和实现中的引用。`Needs::add()` 合并同一目标的要求。按值字段、基类等必须完整的使用优先于仅需声明的使用。
 2. 对部分方法签名、智能指针等，分析器会记录可选的完整定义依赖。具体资格受默认参数、内联、作用域限定等影响。不能把所有模板参数或所有指针都视为可安全前置声明。
 3. `analyze()` 尝试恢复可选的完整引用。对候选边 A → B，从 B 沿已有完整依赖搜索 A。若能到达，恢复它会闭环，保留声明即可。若不能到达，就恢复完整引用。这一步只处理可选边。
 4. 深度优先遍历完整依赖图，用当前递归路径识别真正的环。`dependencies()` 为各源单元规划依赖和顺序，`render()` 写出头文件与实现文件。拆成按类型组织的 `detail` 头，可以避免为了一个类型引入整个公共头。
@@ -124,17 +124,17 @@ complete type dependency cycle: A -> B -> A
 
 两个对象都按值包含对方，没有有限的对象布局。增加前置声明、调整 include 顺序或使用 `#pragma once` 都无法解决。应由作者决定是否引入指针、句柄或提取独立的共享数据。若依赖仅来自函数体，可先检查能否把函数体移出头文件，保留原有对象布局。
 
-[resolution.cpp](../tools/covac/resolution.cpp) 另行检查类型别名循环和继承循环。遇到 `cyclic type alias` 或 `inheritance cycle` 时，应检查别名链和基类链。跨文件变量与常量另有[显式导入规则](syntax.md)。
+[Resolver.cpp](../tools/covac/dependency/Resolver.cpp) 另行检查类型别名循环和继承循环。遇到 `cyclic type alias` 或 `inheritance cycle` 时，应检查别名链和基类链。跨文件变量与常量另有[显式导入规则](syntax.md)。
 
 
 ## 3. 从 CST 到输出文件
 
 | 阶段 | 对应源码 | 关键操作 |
 | --- | --- | --- |
-| 收集主体 | [cst.hpp](../tools/covac/cst.hpp)、[subjects.cpp](../tools/covac/subjects.cpp) | `source_steps` 依次收集 Tree-sitter CST 节点、绑定注解、映射主体、建立声明索引。`SubjectMapper` 从节点字段和源码区间提取参数、函数体等片段 |
-| 处理注解 | [pipeline.cpp](../tools/covac/pipeline.cpp)、[builtins.cpp](../tools/covac/builtins.cpp)、[annotation.cpp](../tools/covac/annotation.cpp) | `compile_project()` 在 Processor 运行前解析快照类型，合并补丁后再次解析类型。新增成员因此能参与后续拆分。保留的函数体等源码片段由 `bind_wraps()` 在 CST 边界应用包裹 |
-| 拆分 | [split.cpp](../tools/covac/split.cpp) | `split_definitions()` 消费映射时记录的 `Definition`，根据最终成员列表处理类内返回类型，组装限定名、参数、构造初始化列表和函数体 |
-| 规划与写出 | [generator.cpp](../tools/covac/generator.cpp) | `emit_project()` 组织依赖分析和投影。普通单元可按类型生成独立头文件。需要保持条件顺序的单元可直接在公共头写定义，并让对应的 detail 头引用公共头 |
+| 收集主体 | [SourceContext.hpp](../tools/covac/syntax/SourceContext.hpp)、[SubjectBuilder.hpp](../tools/covac/syntax/SubjectBuilder.hpp) | `source_steps` 依次收集 Tree-sitter CST 节点、绑定注解、映射主体、建立声明索引。`SubjectBuilder` 从节点字段和源码区间提取参数、函数体等片段 |
+| 处理注解 | [Compiler.cpp](../tools/covac/Compiler.cpp)、[Bindings.cpp](../tools/covac/syntax/Bindings.cpp)、[Apply.cpp](../tools/covac/processor/Apply.cpp) | `compile_project()` 在 Processor 运行前解析快照类型，合并补丁后再次解析类型。新增成员因此能参与后续拆分。保留的函数体等源码片段由 `bind_wraps()` 在 CST 边界应用包裹 |
+| 拆分 | [Splitter.cpp](../tools/covac/split/Splitter.cpp) | `split_definitions()` 消费映射时记录的 `Definition`，根据最终成员列表处理类内返回类型，组装限定名、参数、构造初始化列表和函数体 |
+| 规划与写出 | [Planner](../tools/covac/dependency/Planner.cpp)、[Emitter](../tools/covac/emit/Emitter.cpp)、[FileWriter](../tools/covac/emit/FileWriter.cpp) | `emit_project()` 组织依赖分析和投影。普通单元可按类型生成独立头文件。需要保持条件顺序的单元可直接在公共头写定义，并让对应的 detail 头引用公共头 |
 
 ### 常见定义的去向
 

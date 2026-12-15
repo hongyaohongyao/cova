@@ -48,24 +48,33 @@ Subject scopes retain their parent and wrap layers independently of the declarat
 
 Generated text can be inspected under the build tree. A Processor submitting `insertCpp()` raw fragments is responsible for ensuring they form valid C++ and have the necessary includes; raw fragments do not acquire special language semantics.
 
+## Ownership across phases
+
+[Compiler.cpp](../tools/covac/Compiler.cpp) shows the phase order. Trace a method through these boundaries:
+
+- [SubjectBuilder](../tools/covac/syntax/SubjectBuilder.hpp) maps the CST to a subject. [Declarations](../tools/covac/syntax/Declarations.hpp) captures source fragments and consults [Placement](../tools/covac/split/Placement.hpp) to decide whether the body can move.
+- The compiler owns the editable project. The host receives a read-only [snapshot](../tools/covac/processor/model/Snapshot.hpp). Both use the same [type fields](../tools/covac/processor/model/TypeData.hpp) and [patch format](../tools/covac/processor/detail/patch.hpp). Only [Apply](../tools/covac/processor/Apply.cpp) merges host changes into the project.
+- [Parser](../tools/covac/syntax/Parser.cpp) rebuilds subjects affected by syntax edits from the retained CST. It reuses untouched units, updates import offsets and rebuilds lookup indexes. Final type resolution sees newly inserted members.
+- [Splitter](../tools/covac/split/Splitter.cpp) composes the method signature. [Planner](../tools/covac/dependency/Planner.cpp) determines what each output needs. [Projection](../tools/covac/emit/Projection.cpp) retains class wrappers around the method even when the class itself has no implementation text.
+
 ## Adding a rule
 
 | Responsibility | Registration point | Input |
 | --- | --- | --- |
-| Map grammar symbols to Cova roles | [schema.hpp](../tools/covac/schema.hpp) | Tree-sitter symbol IDs, bound once per grammar |
-| Project a declaration or a reference | [SubjectMapper](../tools/covac/subjects.cpp) | A role and CST fields, including the declarator chain |
+| Map grammar symbols to Cova roles | [Schema.hpp](../tools/covac/syntax/Schema.hpp) | Tree-sitter symbol IDs, bound once per grammar |
+| Project a declaration or a reference | [SubjectBuilder](../tools/covac/syntax/SubjectBuilder.hpp) | A role and CST fields, including the declarator chain |
 | Expand a built-in annotation | [SDK built-ins](../tools/covac/processor/detail/builtins.hpp) | Annotation nodes in source order |
 | Add a project-specific annotation | [Processor SDK](../tools/covac/processor/annotation.hpp) | An immutable project snapshot |
-| Register a compiler pass | [pipeline.cpp](../tools/covac/pipeline.cpp) | A typed compilation context |
-| Plan dependencies, render or write files | [generator.cpp](../tools/covac/generator.cpp) | Subject references, unit plans and rendered files respectively |
+| Change phase order | [Compiler.cpp](../tools/covac/Compiler.cpp) | The project and explicit phase results |
+| Plan dependencies, render or write files | [Planner](../tools/covac/dependency/Planner.cpp), [Emitter](../tools/covac/emit/Emitter.cpp), [FileWriter](../tools/covac/emit/FileWriter.cpp) | Subject references, unit plans and rendered files respectively |
 
-The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor<T>` interface. [The bridge](../tools/covac/builtins.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. The runner reads a per-invocation binary sidecar alongside the patch output. Nodes are borrowed views into this snapshot. No Tree-sitter pointers or runtime libraries cross into the runner.
+The compiler schedules its compilation stages statically. Annotation rules implement the same `cova::Processor<T>` interface. [The bridge](../tools/covac/syntax/Bindings.cpp) projects the original Tree-sitter tree into preorder records with source byte ranges, field names and links. The runner reads a per-invocation binary sidecar alongside the patch output. Nodes are borrowed views into this snapshot. No Tree-sitter pointers or runtime libraries cross into the runner.
 
 The host compiler builds the generated driver and all native processor sources in one invocation. The driver owns the built-ins. Each project source has a private translation unit. Its wrapper supplies the source index as registration metadata. The public class template `cova::Processor<T>` has only the derived type as its parameter. Instantiating the base `cova::Processor<T>` anchors a static registrar for the derived type. Its constructor stores a callback, without constructing the processor. The driver takes a copy of the registry and iterates it once. Built-ins run first. User entries follow sorted relative paths, preserving registration order within each source. C++ does not guarantee source order for dynamically initialized template specializations. Put order-sensitive processors in separate files. Each callback creates its processor instance at invocation time. No registration executable or second host compilation is required.
 
 Native headers supply shared types and helpers. Cova business sources remain separate from the host. Generated fragments cannot introduce new user annotations and use built-ins in process.
 
-A [Subject](../tools/covac/project.hpp) carries a typed declaration kind. Its references, alias targets and imports carry a Name with a global flag and ordered identifier segments. For example, `::lib /* comment */ :: Item` has segments `lib` and `Item` and starts at global scope. Resolution walks parent scopes by removing a segment. Strings are produced for symbol table keys, SDK display and output. The original source buffers preserve spelling and comments independently.
+A [Subject](../tools/covac/model/Subject.hpp) carries a typed declaration kind. Its references, alias targets and imports carry a Name with a global flag and ordered identifier segments. For example, `::lib /* comment */ :: Item` has segments `lib` and `Item` and starts at global scope. Resolution walks parent scopes by removing a segment. Strings are produced for symbol table keys, SDK display and output. The original source buffers preserve spelling and comments independently.
 
 Node forms describe syntax. Lexical terminals such as the primitive type `void` and the number `0` are classified by exact token value where the grammar supplies no finer node. Do not infer scopes from the spelling of an expression or recover declarators by scanning output strings. Add a grammar field if a new rule needs an unavailable syntax boundary.
 

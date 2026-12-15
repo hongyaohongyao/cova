@@ -177,7 +177,7 @@ struct Inspect : cova::Processor<Inspect> {
 
 ### Processor 注入方式
 
-在 `process(Context& ctx)` 中，先确定要修改的是注解所在的主体、已有声明中的某个位置，还是需要新建的声明。以下接口见 [Context](../tools/covac/processor/annotation.hpp)。
+在 `process(Context& ctx)` 中，先确定要修改的是注解所在的主体、已有声明中的某个位置，还是需要新建的声明。以下接口见 [Context](../tools/covac/processor/Context.hpp)。
 
 | 目的 | 接口 | 生成规则 |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ int read() { return 42; }
 #endif
 ```
 
-`DirectiveProcessor` 识别相邻的条件分支，调用 `ctx.wrap(tag, before, after, true)` 将当前主体与下一个兄弟主体连接，在最后一个分支生成 `#endif`。Cova 源码不能手写 `#endif`。任何 Processor 都能使用这个连接参数。[生成器](../tools/covac/generator.cpp) 只根据连接标记和内容裁剪，整组为空时才去掉整组。
+`DirectiveProcessor` 识别相邻的条件分支，调用 `ctx.wrap(tag, before, after, true)` 将当前主体与下一个兄弟主体连接，在最后一个分支生成 `#endif`。Cova 源码不能手写 `#endif`。任何 Processor 都能使用这个连接参数。[生成器](../tools/covac/emit/Projection.hpp) 只根据连接标记和内容裁剪，整组为空时才去掉整组。
 
 给类加 `wrap` 时，类定义和实现侧的匿名分组都继承包裹。匿名分组没有 C++ 花括号，也不会复制类体的 `insertCpp` 文本。嵌套块按层次展开，函数体内的局部块只随函数体输出。生成片段不会递归调用用户 Processor。
 

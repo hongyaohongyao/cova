@@ -2224,7 +2224,7 @@ int test() {
                 }
             };
         """, self.annotation)
-        self.put("First.cova", "#Mark\\nstruct First {};")
+        self.put("First.cova", "#Mark\nstruct First {};")
         self.put("Second.cova", """
             namespace local { struct Result { int data; }; }
             using local::Result;
@@ -2233,7 +2233,7 @@ int test() {
                 int value(int n) { return Result{n}.data; }
             };
         """)
-        self.put("main.cpp", "#include <Second.hpp>\\nint main(){return Target{}.other()!=7;}")
+        self.put("main.cpp", "#include <Second.hpp>\nint main(){return Target{}.other()!=7;}")
         self.generate("--allow-annotations")
         self.build_run()
 
