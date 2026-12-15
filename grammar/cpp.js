@@ -5,6 +5,26 @@ const CPP = require('../third_party/tree-sitter-cpp/grammar');
 module.exports = grammar(CPP, {
   name: 'cpp',
   rules: {
+    // Keep plain qualified names neutral until template arguments are resolved.
+    qualified_identifier: $ => seq(
+      $._scope_resolution,
+      field('name', choice(
+        alias($.dependent_identifier, $.dependent_name),
+        $.qualified_identifier,
+        $.template_function,
+        seq(optional('template'), $.identifier),
+        $.operator_name,
+        $.destructor_name,
+        $.pointer_type_declarator,
+      )),
+    ),
+    // Functional conversion with a decltype-specifier.
+    call_expression: ($, base) => choice(base, seq(
+      field('function', $.decltype), field('arguments', $.argument_list),
+    )),
+    binary_expression: ($, base) => choice(base, prec.left(14, seq(
+      field('left', $.expression), field('operator', '->*'), field('right', $.expression),
+    ))),
     // tree-sitter-cpp#375 (11d27b9). The inherited body already includes try_statement.
     function_definition: ($, base) => ({
       ...base,

@@ -2288,6 +2288,42 @@ int test() {
         self.generate("--allow-annotations")
         self.build_run()
 
+    def test_cpp_nested_templates_and_exported_entry(self):
+        self.put("abi.hpp", "#pragma once\n#define PROJECT_API\n")
+        self.put("Entry.cova", r"""
+#include("abi.hpp")
+#include("memory")
+#include("vector")
+namespace {
+int local_value() { return 42; }
+}
+struct Handler {
+    std::shared_ptr<std::vector<std::shared_ptr<int>>> items =
+        std::make_shared<std::vector<std::shared_ptr<int>>>();
+    int read(int state) { return state; }
+};
+#private_scope {
+#define(EXPORTED_INT, PROJECT_API int) {
+extern "C" EXPORTED_INT entry(int value) {
+    Handler h;
+    auto self = &h;
+    auto resume = &Handler::read;
+    return (self->*resume)(decltype(local_value())(-1)) + local_value() + (value >> 1);
+}
+}
+}
+""")
+        self.put("main.cpp", 'extern "C" int entry(int);\nint main() { return entry(2) != 42; }')
+        self.generate()
+        header = (self.out / "include/Entry.hpp").read_text()
+        source = (self.out / "src/Entry.cpp").read_text()
+        self.assertNotIn("entry(", header)
+        self.assertNotIn("local_value", header)
+        self.assertIn('#define EXPORTED_INT PROJECT_API int', source)
+        self.assertIn('extern "C" EXPORTED_INT', source)
+        self.assertIn('#undef EXPORTED_INT', source)
+        self.build_run(standard=17)
+
     def test_unbalanced_conditionals(self):
         self.put("Option.cova", "#if(VERSION)\n")
         self.generate(error="#if|preprocessor|conditional|directive")

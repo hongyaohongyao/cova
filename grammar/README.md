@@ -16,9 +16,11 @@ An optional first argument specifies the CLI executable. The script downloads tr
 ## Upgrade policy
 
 - Keep [tree-sitter-cpp](../third_party/tree-sitter-cpp) unmodified. The gitlink pins master at a reviewed commit.
-- [cpp.js](cpp.js) contains only C++ fixes adapted from [PR 375](https://github.com/tree-sitter/tree-sitter-cpp/pull/375) and [PR 386](https://github.com/tree-sitter/tree-sitter-cpp/pull/386), plus unnamed bit-fields. The unrelated C++26 changes and abstract type-id extensions are excluded.
+- [cpp.js](cpp.js) contains only C++ fixes adapted from [PR 375](https://github.com/tree-sitter/tree-sitter-cpp/pull/375) and [PR 386](https://github.com/tree-sitter/tree-sitter-cpp/pull/386), plus unnamed bit-fields, functional decltype conversions and pointer-to-member calls. The unrelated C++26 changes and abstract type-id extensions are excluded.
 - [grammar.js](grammar.js) contains only Cova syntax. Processor names do not require parser regeneration.
-- On upgrade, drop upstreamed overrides and run [the six CST checks](../tests/cpp_grammar.cpp) and the integration suite. Update the licenses for changed upstream sources.
+- On upgrade, drop upstreamed overrides and run [the CST checks](../tests/cpp_grammar.cpp) and the integration suite. Update the licenses for changed upstream sources.
+
+Plain qualified names have no extra dynamic precedence in Cova. This keeps the template interpretation of calls such as `std::make_shared<std::vector<Ptr<T>>>()` viable with the upstream Tree-sitter runtime. Deeper nesting can still exceed its parse limit. Check both template calls and relational expressions when rebasing this rule.
 
 Upstream c009222 reports ERROR or MISSING on these declarations. Keep them covered when rebasing the grammar.
 

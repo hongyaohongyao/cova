@@ -14,6 +14,13 @@ int main() {
         "void reject(int) = delete;",
         "struct S { unsigned seen : 1 + 2 = 3; };",
         "int read(int [2][4] = nullptr);",
+        "struct S { List<Ptr<MotionEvent>> events = std::make_shared<std::vector<Ptr<MotionEvent>>>(); };",
+        "void f() { auto x = std::clamp(from.dot(to), decltype(from.dot(to))(-1), decltype(from.dot(to))(1)); }",
+        "void f() { (self->*resume)(state); }",
+        "extern \"C\" int fn(int x) { return x; }",
+        "void f() { auto value = (a >> b) > c; }",
+        "void f() { auto value = ns::a < b && c > d; }",
+        "void f() { auto value = ns::f<(8 >> 2)>(); }",
     };
     int failures = 0;
     for (const char* code : cases) {

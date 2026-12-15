@@ -1239,6 +1239,10 @@
             "named": false
           },
           {
+            "type": "->*",
+            "named": false
+          },
+          {
             "type": "/",
             "named": false
           },
@@ -1366,6 +1370,10 @@
         "multiple": true,
         "required": true,
         "types": [
+          {
+            "type": "decltype",
+            "named": true
+          },
           {
             "type": "expression",
             "named": true
