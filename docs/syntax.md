@@ -243,7 +243,7 @@ int read() { return 42; }
 [Godot](../examples/godot_macro) shows two distinct insertion points. `ctx.insertCpp` inserts the GDCLASS macro immediately inside the class. `ctx.addMember` adds a method that goes through declaration and implementation generation.
 The native entry registers the class at scene initialization. The script checks the result through ClassDB.
 
-项目将 `src/annotation` 的原生 C++ 编译成独立动态库。`covac` 通过 `--processors` 加载指定的可信库，自动登记 `Processor<T>`。修改处理器只需更新动态库。详见[构建和兼容性](ARCHITECTURE.md#native-processor-plugins)。
+项目直接把 `src/annotation` 的原生 C++ 链接进 `covac`。只构建可信的 Processor，静态注册代码会在 `main` 之前运行。业务文件不参与编译器构建。
 
 注解字典在转译时读取。普通字符串、布尔值、十进制整数和小数分别对应 `std::string`、`bool`、`int` 和 `double`。调用、模板实例化和算术表达式保留源码，例如 `#Tag(n = std::max(1, 4))` 的 `tag.get<cova::Expression>("n").spelling` 返回 `std::max(1, 4)`。旧版直接取 `get<int>("n")` 的代码需要调整。需要计算时，可改写成 `#Tag(a = 1, b = 4)`，由 Processor 调用 `std::max(tag.get<int>("a"), tag.get<int>("b"))`。
 插入的原始 C++ 片段要自行提供分号和依赖。遇到复杂声明先尝试类型别名，或将独立的原生接口留在 `src/cpp`。

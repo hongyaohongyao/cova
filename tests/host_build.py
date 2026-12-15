@@ -39,5 +39,5 @@ if "--allow-annotations" in args:
             "-DCOVA_PROCESSOR_MANIFEST="+manifest, "-DSDK="+str(sdk), "-DHOST_STD="+std, "-DCMAKE_CXX_COMPILER="+cxx,
             "-DCMAKE_CXX_COMPILER_WORKS=1")
         run("cmake", "--build", host, "--parallel", "2")
-        args += ["--processors", host / ("processors.dll" if sys.platform=="win32" else "processors.so")]
+        args[0] = host / ("covac.exe" if sys.platform=="win32" else "covac")
 run(*args)

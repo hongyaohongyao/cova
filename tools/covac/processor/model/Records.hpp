@@ -36,18 +36,23 @@ struct ProcessorBase {
 };
 
 namespace detail {
-// RTTI equality works across modules built with the same C++ ABI.
+// Immutable type-erased values. An inline function template has one local
+// static per type across translation units, including legacy .cpp processors.
 class ArgumentValue {
-    const std::type_info* type_;
+    template<class T> static const void* key() noexcept {
+        static char id;
+        return &id;
+    }
+    const void* type_;
     std::shared_ptr<const void> value_;
 public:
     template<class T, class U = typename std::decay<T>::type,
              typename std::enable_if<!std::is_same<U, ArgumentValue>::value, int>::type = 0>
-    ArgumentValue(T&& value) : type_(&typeid(U)), value_(std::make_shared<U>(std::forward<T>(value))) {
+    ArgumentValue(T&& value) : type_(key<U>()), value_(std::make_shared<U>(std::forward<T>(value))) {
         static_assert(std::is_copy_constructible<U>::value, "annotation arguments must be copy constructible");
     }
     template<class T> const T* get() const noexcept {
-        return *type_ == typeid(typename std::remove_cv<T>::type) ? static_cast<const T*>(value_.get()) : nullptr;
+        return type_ == key<typename std::remove_cv<T>::type>() ? static_cast<const T*>(value_.get()) : nullptr;
     }
 };
 } // namespace detail

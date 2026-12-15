@@ -1,5 +1,5 @@
 # Inputs are native C++ files only. A change to a business unit never relinks covac.
-function(cova_processors target root sdk standard)
+function(cova_compiler target root sdk standard)
     set(files)
     if(COVA_PROCESSOR_MANIFEST)
         file(STRINGS "${COVA_PROCESSOR_MANIFEST}" entries)
@@ -35,19 +35,23 @@ function(cova_processors target root sdk standard)
             string(APPEND code "static const ::cova::detail::Registration native_entry(${index}, \"${file}\", &process);\n")
         endif()
         file(CONFIGURE OUTPUT "${dir}/${index}.cpp" CONTENT "${code}" @ONLY)
-        # Track the included implementation even with localized MSVC /showIncludes.
-        set_property(SOURCE "${dir}/${index}.cpp" APPEND PROPERTY OBJECT_DEPENDS "${root}/${file}")
         list(APPEND sources "${dir}/${index}.cpp")
     endforeach()
     file(CONFIGURE OUTPUT "${dir}/entry.cpp" CONTENT
- "#define COVA_PLUGIN_ENTRY ${names}
-#include <Plugin.hpp>
+"#include <cstddef>
+namespace covac {
+std::size_t linked_count() { return ${index}; }
+const char* linked_file(std::size_t i) {
+    static const char* files[] = {${names}nullptr};
+    return files[i];
+}
+}
+int covac_main(int, char**);
+int main(int argc, char** argv) { return covac_main(argc, argv); }
 " @ONLY)
-    add_library(${target} MODULE "${dir}/entry.cpp" ${sources})
-    set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME processors
-        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES
-        LIBRARY_OUTPUT_DIRECTORY "${dir}/$<CONFIG>")
+    add_executable(${target} "${dir}/entry.cpp" ${sources})
     target_include_directories(${target} PRIVATE "${sdk}" "${root}")
+    target_link_libraries(${target} PRIVATE ${ARGN})
     set_target_properties(${target} PROPERTIES CXX_STANDARD "${standard}" CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /bigobj /EHsc)

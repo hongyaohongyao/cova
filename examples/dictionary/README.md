@@ -32,16 +32,15 @@ set_target_properties(my_app PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YE
 cova_target_sources(my_app ALLOW_ANNOTATIONS HOST_STD 11)
 ```
 
-在仓库根目录分别构建编译器和本例 Processor（Windows、Ninja）。
+在仓库根目录构建包含本例 Processor 的项目编译器。
 
 ```sh
-cmake -S . -B build/dictionary -G Ninja -DCMAKE_BUILD_TYPE=Release -DCOVA_TOOL_ONLY=ON -DCOVA_ANNOTATION_ROOT="$PWD/examples/dictionary/src/annotation"
+cmake -S . -B build/dictionary -DCOVA_TOOL_ONLY=ON -DCOVA_ANNOTATION_ROOT="$PWD/examples/dictionary/src/annotation"
 cmake --build build/dictionary --target covac
-cmake --build build/dictionary --target processors
-./build/dictionary/covac.exe transpile examples/dictionary -o out/dictionary --processors build/dictionary/processors-processors/Release/processors.dll
+./build/dictionary/covac transpile examples/dictionary -o out/dictionary
 ```
 
-修改 Processor 后只需执行最后两条命令。只构建可信的 `src/annotation` 代码。业务文件修改后只需要重新执行最后一条命令。
+Processor 在项目编译器中运行。只构建可信的 `src/annotation` 代码。业务文件修改后只需要重新执行最后一条命令。
 
 ## 查询参数
 
