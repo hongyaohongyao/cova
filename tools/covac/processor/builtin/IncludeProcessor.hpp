@@ -5,7 +5,7 @@ namespace cova {
 namespace detail {
 struct IncludeProcessor final : Processor<IncludeProcessor> {
     static AnnotationRole covaAnnotationRole(const std::string &name) {
-        return name == "include" ? AnnotationRole::Syntax : AnnotationRole::Attribute;
+        return name == "include" ? AnnotationRole::Standalone : AnnotationRole::Attribute;
     }
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("include")) {

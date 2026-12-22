@@ -25,7 +25,7 @@ void invokeProcessor(Context& ctx) {
 }
 
 // Snapshot policy is metadata, never a second invocation of process().
-enum class AnnotationRole { Attribute, Syntax, Implementation, Alternatives };
+enum class AnnotationRole { Attribute, Syntax, Implementation, Alternatives, Standalone };
 using RoleLookup = AnnotationRole (*)(const std::string&);
 struct ProcessorEntry {
     std::size_t source;

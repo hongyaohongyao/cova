@@ -5,6 +5,7 @@ namespace cova {
 namespace detail {
 struct MacroProcessor final : Processor<MacroProcessor> {
     static AnnotationRole covaAnnotationRole(const std::string &name) {
+        if (name == "undef") return AnnotationRole::Standalone;
         return supports(name) ? AnnotationRole::Syntax : AnnotationRole::Attribute;
     }
     static bool supports(const std::string &name) {

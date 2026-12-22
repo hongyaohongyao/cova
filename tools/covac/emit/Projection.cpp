@@ -93,6 +93,8 @@ string declaration_text(const Decl &d, const string &text, const string &indent)
     return out;
 }
 void project_definition(ProjectedSubject &parent, const Subject &s, const Name &ns) {
+    // Consumed annotation nodes must not interrupt adjacent conditional arms.
+    if (s.kind == Kind::Skip) return;
     auto &node = parent.append(s, true);
     for (const auto &m : s.members)
         project_definition(node, m, ns);

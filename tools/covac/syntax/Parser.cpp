@@ -51,7 +51,8 @@ void bind_subject(Decl &d, BindingData &c, Unit &unit, bool member) {
     if (d.kind == Kind::PendingDirective) {
         d.kind = Kind::Skip;
         if (!c.directives.contains(d.anchor)) return;
-        if (c.public_includes.contains(d.anchor) && !member && d.ns.empty() && !unit.ordered)
+        if (c.public_includes.contains(d.anchor) && d.wrap.before.empty() &&
+            !member && d.ns.empty() && !unit.ordered)
             unit.includes.push_back({{}, d.declaration, true});
         else {
             d.kind = Kind::Directive;

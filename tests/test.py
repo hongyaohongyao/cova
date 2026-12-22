@@ -2093,6 +2093,129 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations", "--host-std", "11")
         self.build_run()
 
+    def test_direct_conditionals_split_and_select(self):
+        self.put("Mode.hpp", "#pragma once\n")
+        self.put("Modes.cova", """
+            #include("Mode.hpp")
+            #if(MODE == 1)
+            int choose() { return 1; }
+            #elif(MODE == 2)
+            int choose() { return 2; }
+            #else { int choose() { return 3; } }
+
+            #ifdef(FAST)
+            static int speed() { return 4; }
+            #else
+            static int speed() { return 5; }
+            #if(MODE)
+            #private_scope
+            int offset() { return 10; }
+            #else
+            #private_scope
+            int offset() { return 20; }
+
+            struct Item {
+                #ifndef(FAST)
+                int x = 1;
+                #else
+                int x = 2;
+                #if(MODE == 1)
+                inline int read() const { return x; }
+                #elif(MODE == 2)
+                #define(SCALE, 2)
+                int read() const { return x * SCALE; }
+                #else
+                int read() const { return x + 3; }
+            };
+            int result() {
+                #ifdef(FAST)
+                int local = 7;
+                #else
+                int local = 8;
+                return 100 * choose() + 10 * speed() + offset() + Item{}.read() + local;
+            }
+        """)
+        self.generate()
+        header = (self.out / "include/Modes.hpp").read_text()
+        impl = (self.out / "src/Modes.cpp").read_text()
+        self.assertNotIn("offset", header)
+        self.assertNotIn("speed", header)
+        self.assertRegex(impl, r"#if MODE == 1\s+#elif MODE == 2\s+#define SCALE 2")
+        for mode in (0, 1, 2):
+            for fast in (False, True):
+                with self.subTest(mode=mode, fast=fast):
+                    flags = f"#pragma once\n#define MODE {mode}\n"
+                    self.put("Mode.hpp", flags + ("#define FAST\n" if fast else ""))
+                    x = 2 if fast else 1
+                    expected = (100 * (mode or 3) + (40 if fast else 50) +
+                                (10 if mode else 20) + [x + 3, x, x * 2][mode] + (7 if fast else 8))
+                    self.put("main.cpp", '#include <Modes.hpp>\n' +
+                             f"int main() {{return result() != {expected};}}")
+                    self.build_run()
+
+    def test_private_single_targets_and_directive_boundaries(self):
+        self.put("Config.cova", "namespace cfg { constexpr int amount = 4; }")
+        self.put("Api.cova", """
+            #private_scope
+            #include("algorithm")
+            namespace api {
+                #private_scope using cfg::amount;
+                #private_scope constexpr int step = 2;
+                #private_scope struct Hidden { int n = step; };
+                #private_scope using Number = int;
+                #private_scope Number helper(Number x) { return (std::min)(x, amount + Hidden{}.n); }
+                int read() { return helper(10); }
+            }
+        """)
+        self.put("main.cpp", "#include <Api.hpp>\nint main(){return api::read()!=6;}")
+        for args in ((), ("--allow-annotations",)):
+            self.generate(*args)
+            self.assertIn("2 hit, 0 miss", self.generate(*args))
+            api = (self.out / "include/Api.hpp").read_text()
+            self.assertIn("read()", api)
+            impl = (self.out / "src/Api.cpp").read_text()
+            for token in ("algorithm", "cfg::amount", "step", "Hidden", "Number", "helper"):
+                self.assertNotIn(token, api)
+                self.assertIn(token, impl)
+            self.build_run()
+
+    def test_conditional_directives_and_declarations(self):
+        self.put("Only.hpp", "#pragma once\n#define INCLUDED_VALUE 7\n")
+        self.put("Guard.cova", """
+            #if(0)
+            #include("missing.hpp")
+            #else
+            #include("Only.hpp")
+            #ifdef(INCLUDED_VALUE)
+            using Value = int;
+            #else
+            using Value = double;
+            #if(0)
+            int read();
+            #else
+            int read() { return INCLUDED_VALUE; }
+            #if(0)
+            int count = 0;
+            #else
+            int count = 4;
+        """)
+        self.put("main.cpp", """#include <Guard.hpp>
+            int main(){Value *p = &count; return read() + *p != 11;}""")
+        self.generate("--allow-annotations")
+        self.build_run()
+
+    def test_invalid_single_targets(self):
+        for source, reason in (
+                ("#private_scope", "expected #private_scope"),
+                ("struct Bad { #private_scope int field; };", "file or namespace"),
+                ("int f(){ #private_scope int x; return 0; }", "file or namespace"),
+                ("#else int x;", "unmatched conditional"),
+                ("#if(1) int a; int b; #elif(1) int c;", "unmatched conditional"),
+                ("#if(1) int a; #else int b; #else int c;", "unmatched conditional")):
+            with self.subTest(source=source):
+                self.put("Bad.cova", source)
+                self.generate(error=reason)
+
     def test_conditional_arity(self):
         for directive in ("#if", "#elif", "#else(1)"):
             with self.subTest(directive=directive):

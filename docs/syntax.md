@@ -18,7 +18,7 @@ The [native caller](../examples/language/src/cpp/main.cpp) advances twice with a
 | `src/cova/a/B.cova` | `include/a/B.hpp`, `include/a/B.fwd.hpp`, optional `src/a/B.cpp` | Include `<a/B.hpp>` for the complete public API |
 | Normal includes and namespace imports | Public headers | Also visible to callers |
 | Template bodies and header-defined inline functions | Headers | Their dependencies must be visible there |
-| `#private_scope { ... }` and anonymous namespace helpers | Current implementation | Supply native dependencies explicitly |
+| `#private_scope` targets and anonymous namespace helpers | Current implementation | Supply native dependencies explicitly |
 | `src/annotation/*.cpp` | Native host processor | Executed during generation with explicit permission |
 | `src/cpp/` | Handwritten C++ | Compile with generated sources |
 
@@ -88,9 +88,30 @@ struct Data { std::uint32_t id; };
 }
 ```
 
-普通作用域的 `#include("path")` 由内置 Processor 生成公开头引用，私有作用域的引用进入实现文件。路径使用正斜杠。条件注解还有 `#ifdef(NAME)`、`#ifndef(NAME)`、`#elif(expr)`。各分支使用花括号，相邻分支组成同一组。源码不写 #endif，生成器自动闭合条件。需要独立的 C++ 局部作用域时，在分支内再写一层花括号，条件由目标 C++ 预处理器求值。不要在 Cova 中写原生宏定义或预处理指令。自定义注解使用 `#Name` 或 `#ns::Name(key = value)`，由 Processor 读取。原生库的宏调用与普通函数调用在语法上可能完全相同，编译器不会读取外部头文件来区分它们。
+普通作用域的 `#include("path")` 由内置 Processor 生成公开头引用，私有作用域的引用进入实现文件。路径使用正斜杠。条件注解还有 `#ifdef(NAME)`、`#ifndef(NAME)`、`#elif(expr)`。单个目标可以省略花括号，多个目标共用一个分支时用块。相邻分支组成同一组，生成器自动补齐 `#endif`。需要独立的 C++ 局部作用域时，在分支内再写一层花括号，条件由目标 C++ 预处理器求值。不要在 Cova 中写原生宏定义或预处理指令。自定义注解使用 `#Name` 或 `#ns::Name(key = value)`，由 Processor 读取。原生库的宏调用与普通函数调用在语法上可能完全相同，编译器不会读取外部头文件来区分它们。
 
-`#private_scope` is built in and does not require annotation execution.
+### Single targets · 单目标绑定
+
+`#if`, `#ifdef`, `#ifndef`, `#elif` and `#else` can each guard one annotation subject or a block. Start each arm with its condition. Declarations and definitions retain their guards after splitting.
+
+```cpp
+#private_scope
+#include("algorithm")
+
+#private_scope
+constexpr int cap = 10;
+
+#ifdef(FAST)
+int limit(int x) { return (std::min)(x, cap); }
+#elif(defined(DEBUG))
+int limit(int x) { return x; }
+#else
+int limit(int x) { return x < cap ? x : cap; }
+```
+
+`#private_scope` applies at file or namespace scope. It sends one declaration, definition, import, standalone directive or explicit block to the implementation file. It does not change C++ linkage.
+
+`#private_scope` 只用于文件或命名空间作用域。上例中仅 `<algorithm>` 和 `cap` 为实现文件私有，`limit` 的公开声明保留条件分支。单个 `#include` 或 `#undef` 自身就是目标，后面的声明不受影响。每个分支先写条件，再写该目标的其他注解。普通语句如 `return` 仍需放在显式注解块内。
 
 ### Scoped macros · 作用于单个目标或代码块的宏
 
@@ -225,11 +246,10 @@ ctx.addUnit("game/Report", "namespace game { int count() { return 1; } }");
 
 ```cpp
 #if(FEATURE) {
-    #if(USE_EXTERNAL) {
-        int read();
-    } #else {
-        int read() { return 42; }
-    }
+    #if(USE_EXTERNAL)
+    int read();
+    #else
+    int read() { return 42; }
 }
 ```
 

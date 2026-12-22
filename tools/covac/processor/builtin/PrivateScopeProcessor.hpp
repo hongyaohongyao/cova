@@ -9,8 +9,8 @@ struct PrivateScopeProcessor final : Processor<PrivateScopeProcessor> {
     }
     void process(Context &ctx) override {
         for (auto tag : ctx.annotations("private_scope"))
-            if (tag.parent().type() != "annotation_block" || !tag.arguments().empty())
-                ctx.error(tag, "expected #private_scope { ... }");
+            if (!tag.subject() || !tag.arguments().empty())
+                ctx.error(tag, "expected #private_scope before a declaration or block");
     }
 };
 } // namespace detail

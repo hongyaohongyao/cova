@@ -28,13 +28,12 @@ struct DirectiveProcessor final : Processor<DirectiveProcessor> {
             auto args = tag.arguments();
             if (args.size() != (pos == fallback ? 0u : 1u))
                 ctx.error(tag, "wrong arguments for #" + name);
-            auto block = tag.subject();
-            if (!block || (block.type() != "annotation_block" && block.type() != "class_specifier" &&
-                           block.type() != "struct_specifier"))
-                ctx.error(tag, "expected #" + name + " block");
+            auto subject = tag.subject();
+            if (!subject)
+                ctx.error(tag, "expected #" + name + " block or annotation subject");
             if (pos != open && std::find(continuations.begin(), continuations.end(), tag) == continuations.end())
                 ctx.error(tag, "unmatched conditional directive");
-            auto next = block.nextSibling();
+            auto next = subject.nextSibling();
             while (next && (next.extra() || next.type() == ";")) next = next.nextSibling();
             bool last = true;
             if (pos != fallback && next && (next.type() == "annotation_block" || next.type() == "annotation")) {

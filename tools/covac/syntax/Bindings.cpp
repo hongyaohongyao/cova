@@ -43,12 +43,13 @@ struct Projection {
         tree.nodes[id - 1].next = uint32_t(tree.nodes.size() + 1);
     }
 };
-Node target(Node tag) {
+Node target(Node tag, const std::set<uint32_t> &standalone) {
     auto parent = ts_node_parent(tag);
     if (ts_node_symbol(parent) == symbol("annotation_block"))
         return parent;
     auto n = ts_node_next_named_sibling(tag);
-    while (!ts_node_is_null(n) && (ts_node_is_extra(n) || ts_node_symbol(n) == symbol("annotation")))
+    while (!ts_node_is_null(n) && (ts_node_is_extra(n) ||
+           (ts_node_symbol(n) == symbol("annotation") && !standalone.contains(ts_node_start_byte(n)))))
         n = ts_node_next_named_sibling(n);
     return n;
 }
@@ -112,31 +113,60 @@ void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
     Projection projection{tree, {}, {}};
     for (const auto &s : c.subjects)
         projection.subjects.emplace(ts_node_start_byte(s.node), 0);
-    auto cursor = ts_tree_cursor_new(c.syntax.root());
-    projection.visit(cursor);
-    ts_tree_cursor_delete(&cursor);
+    // Standalone directives are targets themselves, not modifiers of the next declaration.
+    using Role = cova::detail::AnnotationRole;
     const auto processors = cova::detail::processorList();
-    std::map<uint32_t, Attachment *> subjects;
-    for (auto &s : c.subjects)
-        subjects.emplace(ts_node_start_byte(s.node), &s);
-    for (size_t i = 0; i < c.tags.size(); ++i) {
-        auto tag = c.tags[i];
-        auto n = target(tag);
-        c.annotations.push_back({ts_node_start_byte(tag), ts_node_end_byte(tag),
-                                 ts_node_is_null(n) ? UINT32_MAX : ts_node_start_byte(n),
-                                 ts_node_is_null(n) ? 0u : ts_node_end_byte(n), c.syntax.where(tag)});
-        auto found = ts_node_is_null(n) ? subjects.end() : subjects.find(ts_node_start_byte(n));
-        if (found != subjects.end())
-            tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);
-        const auto name = c.name(tag);
-        using Role = cova::detail::AnnotationRole;
+    vector<Role> roles;
+    roles.reserve(c.tags.size());
+    std::set<uint32_t> standalone;
+    vector<Node> targets(c.tags.size());
+    for (auto tag : c.tags) {
+        auto name = c.name(tag);
         auto role = Role::Attribute;
         for (const auto &processor : processors) {
             role = processor.role(name);
             if (role != Role::Attribute) break;
         }
-        if (role == Role::Implementation)
-            c.implementation_scopes.insert(ts_node_start_byte(tag));
+        roles.push_back(role);
+        if (role == Role::Standalone) {
+            standalone.insert(ts_node_start_byte(tag));
+            projection.subjects.emplace(ts_node_start_byte(tag), 0);
+        }
+    }
+    for (size_t i = 0; i < c.tags.size(); ++i) {
+        auto n = target(c.tags[i], standalone);
+        targets[i] = n;
+        // A private using-declaration is an implementation import, not a metadata subject.
+        if (roles[i] == Role::Implementation && !ts_node_is_null(n) &&
+            ts_node_symbol(n) == symbol("using_declaration"))
+            projection.subjects.emplace(ts_node_start_byte(n), 0);
+    }
+    auto cursor = ts_tree_cursor_new(c.syntax.root());
+    projection.visit(cursor);
+    ts_tree_cursor_delete(&cursor);
+    std::map<uint32_t, Attachment *> subjects;
+    for (auto &s : c.subjects)
+        subjects.emplace(ts_node_start_byte(s.node), &s);
+    for (size_t i = 0; i < c.tags.size(); ++i) {
+        auto tag = c.tags[i];
+        auto n = targets[i];
+        c.annotations.push_back({ts_node_start_byte(tag), ts_node_end_byte(tag),
+                                 ts_node_is_null(n) ? UINT32_MAX : ts_node_start_byte(n),
+                                 ts_node_is_null(n) ? 0u : ts_node_end_byte(n), c.syntax.where(tag)});
+        auto found = ts_node_is_null(n) ? subjects.end() : subjects.find(ts_node_start_byte(n));
+        auto role = roles[i];
+        const auto pos = c.annotations.back().target;
+        auto projected = projection.subjects.find(pos);
+        if (projected != projection.subjects.end())
+            tree.nodes.at(tree.tags.at(i) - 1).target = projected->second;
+        if (role == Role::Implementation && !ts_node_is_null(n)) {
+            // Private output is only meaningful at file or namespace scope.
+            for (auto parent = ts_node_parent(n); !ts_node_is_null(parent); parent = ts_node_parent(parent))
+                if (ts_node_symbol(parent) == symbol("field_declaration_list") ||
+                    ts_node_symbol(parent) == symbol("compound_statement"))
+                    error(c.syntax.where(tag), "visibility blocks require file or namespace scope");
+            c.implementation_scopes.insert(pos);
+        }
         if (role == Role::Alternatives && (snapshot || (!ts_node_is_null(n) &&
                 ts_node_symbol(n) != symbol("annotation_block"))))
             c.ordered_snapshot = true;

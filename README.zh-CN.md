@@ -30,9 +30,8 @@
 **Counter.cova**
 
 ~~~cpp
-#private_scope {
-    #include("algorithm")
-}
+#private_scope
+#include("algorithm")
 
 namespace demo {
     class Counter {

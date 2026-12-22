@@ -64,10 +64,13 @@ struct SubjectBuilder : Declarations {
         if (f.owner)
             fail(n, "visibility blocks require file or namespace scope");
         auto body = n.get("body");
-        privateImports(body, f.ns);
+        if (n.kind() == Form::AnnotationBlock || n.kind() == Form::NamespaceDefinition)
+            privateImports(body, f.ns);
+        if (n.kind() == Form::UsingDeclaration) import(n, f.ns, true);
         d.kind = Kind::PrivateSection;
         d.raw_section = n.kind() == Form::AnnotationBlock;
-        d.declaration = d.raw_section ? span(body.begin()+1, body.end()-1) : span(n);
+        // A direct record or enum needs the trailing semicolon captured by visit().
+        if (d.raw_section) d.declaration = span(body.begin()+1, body.end()-1);
     }
     void space(Syntax n, Frame &f, Decl &d) {
         auto id = n.get("name");
@@ -189,7 +192,8 @@ struct SubjectBuilder : Declarations {
                 parent = scope->parent_block;
                 return;
             }
-            auto binding = mapping(n);
+            auto binding = ctx.implementation_scopes.contains(n.begin())
+                ? Binding{Kind::PrivateSection, &SubjectBuilder::hidden} : mapping(n);
             auto t = n.get("type");
             if (binding.kind == Kind::Field && !n.get("declarator") && type_symbol(mapping(t).kind)) {
                 n = t;

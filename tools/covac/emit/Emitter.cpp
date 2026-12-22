@@ -93,10 +93,12 @@ struct Emitter {
                 implementation = true;
                 bodies += wrapped(d, namespace_block(d.ns, line_directive(d) + function_text(d, true)) + "\n");
             }
-        ProjectedSubject declarations, definitions;
+        ProjectedSubject declarations, definitions, prototypes;
         for (auto i : indices) {
             const auto &d = p.decls[i];
             auto &header = declarations.append(d).text;
+            // Even empty arms must participate in a conditional prototype chain.
+            auto *prototype = ordered ? &prototypes.append(d) : nullptr;
             if (auto pos = in_place.find(i); pos != in_place.end()) {
                 header += pos->second;
                 in_place.erase(pos);
@@ -122,7 +124,11 @@ struct Emitter {
                     outputs["include/" + detail(d)] = guard + include(unit.rel + ".fwd.hpp") +
                         deps(n, u, true) + imports(u) + "\n" + detailTree.contents();
                 } else if (d.kind == Kind::Local) {
-                    if (d.has_header()) local += wrapped(d, namespace_block(d.ns, header_text(d)));
+                    if (d.has_header()) {
+                        auto text = namespace_block(d.ns, header_text(d));
+                        if (prototype) prototype->text = std::move(text);
+                        else local += wrapped(d, text);
+                    }
                 } else {
                     header += namespace_block(d.ns, declaration_text(d, function_text(d, false)));
                 }
@@ -130,6 +136,7 @@ struct Emitter {
             if (ordered || !plan.variables.contains(i))
                 project_definition(definitions, d, d.ns);
         }
+        local += prototypes.contents();
         api += declarations.contents();
         bodies += definitions.contents();
         implementation |= !bodies.empty();
