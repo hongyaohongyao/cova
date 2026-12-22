@@ -17,7 +17,7 @@
 ## Why Cova?
 
 - **Single-file development, automatic dependency management.** Write declarations and definitions together and let `covac` generate headers and forward declarations.
-- **Scoped macros.** Macro definitions expire at the end of the annotated block, keeping them out of subsequent code.
+- **Safer macros.** Annotation-based macros with explicit scope and automatic cleanup prevent unintended macro leakage.
 - **Custom code generation.** User-defined C++ processors generate members, functions, or entire source files from annotations at build time.
 - **Native C++ interoperability.** Cova and C++ can include each other’s public headers and build together without a separate runtime.
 
