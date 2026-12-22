@@ -4,7 +4,7 @@
 
 **Code Organization and Versatile Architecture**
 
-Cova は C++ と併用できる言語です。翻訳単位ごとにコードを 1 ファイルにまとめ、アノテーションでビルド処理を拡張できます。生成された C++ は既存のコンパイラーでビルドできます。
+*C++ のネイティブ性能を維持しながら、コードの整理を容易にし、拡張性とアーキテクチャの柔軟性を高める C++ のコンパニオン言語です。*
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 

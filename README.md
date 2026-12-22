@@ -4,7 +4,7 @@
 
 **Code Organization and Versatile Architecture**
 
-Cova is a companion language for C++. Organize each translation unit in one file, extend the build with annotations, and compile the generated C++ with your existing toolchain.
+*A companion language for C++ that enhances code organization, extensibility, and architectural flexibility without sacrificing native performance.*
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 

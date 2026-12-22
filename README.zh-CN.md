@@ -4,7 +4,7 @@
 
 **Code Organization and Versatile Architecture**
 
-Cova 是一门 C++ 伴生语言。用单文件组织代码，用注解扩展编译流程，生成的标准 C++ 由项目原有的编译器编译。
+*一种 C++ 伴生语言，在保留原生性能的同时，增强代码组织能力、可扩展性和架构灵活性。*
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
