@@ -16,23 +16,10 @@
 > **Experimental prototype — v2.0.0-dev.** Cova is not a complete C++ parser or a replacement for Clang, GCC, or MSVC. Features and APIs are evolving. Linux/GCC has received the most testing; Windows and real cross-platform builds need further validation.
 ## Why Cova?
 
-### Single-file development, automatic dependency management.
-
-Keep declarations and implementations together in `Player.cova`. Change a method signature once. `covac` tracks type references across files, generates the headers and implementation files, and breaks dependency cycles wherever a forward declaration is enough.
-
-### Safer macros with explicit boundaries
-
-Need a macro for just one header? Put the include inside `#define(NAME) { ... }`. `covac` defines the macro before the block and emits `#undef NAME` afterward, so a forgotten cleanup cannot affect later code. When declarations and definitions split across files, each file retains its own macro boundaries.
-
-### Custom code generation
-
-Tag methods with `#Update(order = 10)` and write a C++ processor that reads the order at build time and generates a dispatch table for the application to use at runtime. Processors can also replace an annotation in place, wrap a declaration, or generate members and source files.
-
-**Design goal.** A future version could generate and replace annotated implementations while the application runs. Today, processors run only at build time.
-
-### Native C++ interoperability in both directions
-
-Use `#include("Physics.hpp")` in Cova to access an existing C++ API. In native C++, use `#include <game/Player.hpp>` to access the public API exported by `game/Player.cova`. Both compile and link in the same project without a separate Cova runtime.
+- **Single-file development, automatic dependency management.** Write declarations and definitions together and let `covac` generate headers and forward declarations.
+- **Scoped macros.** Define a macro with `#define(NAME) { ... }` and `covac` emits `#undef` at the end.
+- **Custom code generation.** Write C++ processors to turn annotations into members, functions, or entire source files at build time.
+- **Native C++ interoperability.** Cova and C++ can include each other’s public headers and build together without a separate runtime.
 
 ## One class, two outputs
 
@@ -217,6 +204,8 @@ A namespace-scope `using` declaration is part of the generated header, including
 Annotations and processors **only run at build time**. The application links generated C++ and handwritten C++; it does not link `covac`, or the annotation SDK. See [the architecture notes](docs/ARCHITECTURE.md).
 
 ## Current boundaries
+
+Generating and replacing annotated implementations at runtime is a design goal. Processors currently run only at build time.
 
 Cova intentionally prioritizes declaration organization over a complete C++ semantic model. Complex template definitions and specialization matching are left to the native C++ compiler; the Cova declaration parser may not accept all valid C++ constructs. For complex type declarators, use `using` aliases (or handwritten C++ headers) when practical. There is **no implicit partial-class merging**. Generating or inserting raw code does not bypass native C++ type or header requirements.
 
