@@ -16,7 +16,7 @@
 > **Experimental prototype — v2.0.0-dev.** Cova is not a complete C++ parser or a replacement for Clang, GCC, or MSVC. Features and APIs are evolving. Linux/GCC has received the most testing; Windows and real cross-platform builds need further validation.
 ## Why Cova?
 
-### One source file per translation unit
+### Single-file development, automatic dependency management.
 
 Keep declarations and implementations together in `Player.cova`. Change a method signature once. `covac` tracks type references across files, generates the headers and implementation files, and breaks dependency cycles wherever a forward declaration is enough.
 
