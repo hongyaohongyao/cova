@@ -54,7 +54,22 @@ class FileCache {
     string build;
     std::set<fs::path> live;
     size_t hits = 0;
-    static constexpr std::string_view magic = "covac-cache-2\n";
+    // The marker identifies files owned by covac. The executable stamp invalidates builds.
+    static constexpr std::string_view magic = "covac-cache\n";
+
+    static bool owns(const fs::path &path) {
+        std::ifstream in(path, std::ios::binary);
+        char line[64];
+        if (!in.getline(line, sizeof line) || in.eof()) return false;
+        std::string_view header(line, static_cast<size_t>(in.gcount()) - 1);
+        if (header == magic.substr(0, magic.size() - 1)) return true;
+
+        // Accept old numbered headers for replacement and pruning only.
+        constexpr std::string_view legacy = "covac-cache-";
+        if (!header.starts_with(legacy)) return false;
+        header.remove_prefix(legacy.size());
+        return !header.empty() && header.find_first_not_of("0123456789") == std::string_view::npos;
+    }
 
     bool load(Project &p, const fs::path &path, const string &key, const string &file,
               const string &source, size_t first) {
@@ -92,12 +107,7 @@ class FileCache {
         Archive<false> serialize(data, p, first);
         uint64_t size = data.size(), sum = checksum(data);
         fs::create_directories(path.parent_path());
-        if (fs::exists(path)) {
-            std::ifstream old(path, std::ios::binary);
-            string prefix(magic.size(), '\0');
-            old.read(prefix.data(), prefix.size());
-            if (prefix != magic && !old.eof()) return;
-        }
+        if (fs::exists(path) && !owns(path)) return;
         std::ofstream out(path, std::ios::binary);
         out.write(key.data(), key.size());
         out.write(reinterpret_cast<const char *>(&size), sizeof size);
@@ -137,11 +147,7 @@ public:
         for (; !ec && it != end; it.increment(ec)) {
             const auto &path = it->path();
             if (live.contains(path) || path.extension() != ".bin" || it->is_symlink(ec) || !it->is_regular_file(ec)) continue;
-            std::ifstream old(path, std::ios::binary);
-            string prefix(magic.size(), '\0');
-            old.read(prefix.data(), prefix.size());
-            old.close();
-            if (prefix == magic) fs::remove(path, ec);
+            if (owns(path)) fs::remove(path, ec);
         }
     }
 };

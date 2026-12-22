@@ -52,6 +52,8 @@ Generated text can be inspected under the build tree. A Processor submitting `in
 
 [FileCache](../tools/covac/cache/FileCache.hpp) stores one local record per business source under `<output>/.covac-cache/`. The generated-file manifest excludes these records. Delete the cache directory to force a fresh parse. The CLI reports input hits and misses, excluding processor-generated units.
 
+The stable `covac-cache` marker identifies compiler-owned files. Rebuilding covac invalidates records through the executable stamp without a manual format version. Legacy numbered records can be replaced or pruned, but are never deserialized.
+
 A hit requires the same source path, last-write time and byte size, the same compiler executable path, last-write time and size, and the same annotation mode. Source bytes are read for range projection but are never hashed. A same-size edit with the original timestamp restored can therefore be missed. The binary payload has a separate integrity check. Missing or invalid records trigger parsing. Removed inputs are pruned on the next successful scan.
 
 [Archive](../tools/covac/cache/Archive.hpp) stores file-local subjects and imports before type indexing. It restores document references, block identity and declaration positions for the current input order. In project mode it also stores the SDK CST projection and [annotation coordinates](../tools/covac/model/BindingData.hpp). The raw Tree-sitter tree can be released immediately after extraction. Each invocation still indexes types, runs project processors, plans dependencies and renders outputs. CMake and SCons continue to own native compilation.

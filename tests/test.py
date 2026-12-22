@@ -1069,6 +1069,32 @@ struct Verify : cova::Processor<Verify> {
         self.generate("--allow-annotations")
         self.build_run()
 
+    def test_cache_replaces_legacy_records_and_tracks_compiler_rebuild(self):
+        self.put("A.cova", "struct A {};")
+        self.put("B.cova", "struct B {};")
+        cache = self.out / ".covac-cache"
+        cache.mkdir(parents=True)
+        for name, marker in (("A", b"1"), ("B", b"2"), ("Removed", b"12")):
+            (cache / (name + ".bin")).write_bytes(b"covac-cache-" + marker + b"\nold data")
+        unrelated = cache / "Other.bin"
+        unrelated.write_bytes(b"covac-cache-backup\nkeep")
+        compiler = self.tmp / COVAC.name
+        shutil.copy2(COVAC, compiler)
+        args = [compiler, "transpile", self.project, "-o", self.out]
+        self.assertIn("0 hit, 2 miss", self.command(args))
+        self.assertFalse((cache / "Removed.bin").exists())
+        self.assertEqual(unrelated.read_bytes(), b"covac-cache-backup\nkeep")
+        for name in ("A.bin", "B.bin"):
+            self.assertTrue((cache / name).read_bytes().startswith(b"covac-cache\n"))
+        self.assertIn("2 hit, 0 miss", self.command(args))
+        stamp = compiler.stat().st_mtime_ns + 2000000000
+        os.utime(compiler, ns=(stamp, stamp))
+        self.assertIn("0 hit, 2 miss", self.command(args))
+        self.assertIn("2 hit, 0 miss", self.command(args))
+        self.put("Other.cova", "struct Other {};")
+        self.assertIn("2 hit, 1 miss", self.command(args))
+        self.assertEqual(unrelated.read_bytes(), b"covac-cache-backup\nkeep")
+
     def test_file_cache_metadata_corruption_and_eviction(self):
         self.put("B.cova", "struct B { int n = 1; };")
         self.put("C.cova", "struct C { B value; };")
