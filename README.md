@@ -23,7 +23,7 @@
 
 ## Cova by Example
 
-`Counter` keeps its declaration and implementation in one file. `#private_scope` keeps `<algorithm>` and `STEP` out of the public header.
+`STEP` is scoped to `advance()`. `#Update(order = 10)` supplies metadata for a custom processor and does not schedule calls on its own.
 
 <!-- counter -->
 
@@ -32,16 +32,18 @@
 ~~~cpp
 #private_scope {
     #include("algorithm")
-    constexpr int STEP = 2;
 }
 
 namespace demo {
     class Counter {
         int value = 0;
     public:
-        int advance(int cap) {
-            value = (std::min)(cap, value + STEP);
-            return value;
+        #define(STEP, 2) {
+            #Update(order = 10)
+            int advance(int cap) {
+                value = (std::min)(cap, value + STEP);
+                return value;
+            }
         }
     };
 }

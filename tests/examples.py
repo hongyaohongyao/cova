@@ -37,7 +37,7 @@ def gallery(project, out, update):
         rows += [f"## {name}", ""]
         files = [source]
         for folder in ("include", "src"):
-            for f in sorted((out / folder).rglob("*")):
+            for f in sorted((out / folder).rglob("*"), key=lambda path: path.as_posix().casefold()):
                 if f.is_file() and f.name.startswith(name + "."):
                     files.append(f)
         extra = {"Rules": ["base", "limit", "Vault", "Inspector"], "Types": ["Record", "Pair"]}

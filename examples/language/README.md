@@ -8,10 +8,12 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release -R documented_examples --output-on-failure
 ```
 
+The bundled `#Update` example requires `--allow-annotations`. Use this flag only with trusted projects because processors can execute native code during the build.
+
 To keep the language example's generated files for inspection, use a single-config build and run:
 
 ```sh
-./build/covac transpile examples/language -o build/language
+./build/covac transpile examples/language -o build/language --allow-annotations
 c++ -std=c++20 -Ibuild/language/include build/language/src/*.cpp examples/language/src/cpp/main.cpp -o build/language/demo
 ./build/language/demo
 ```
@@ -19,7 +21,7 @@ c++ -std=c++20 -Ibuild/language/include build/language/src/*.cpp examples/langua
 On Windows with an MSVC multi-config build, use the x64 Developer Command Prompt:
 
 ```bat
-build\Release\covac.exe transpile examples\language -o build\language
+build\Release\covac.exe transpile examples\language -o build\language --allow-annotations
 cl /nologo /std:c++20 /EHsc /Ibuild\language\include build\language\src\*.cpp examples\language\src\cpp\main.cpp /Fe:build\language\demo.exe
 build\language\demo.exe
 ```

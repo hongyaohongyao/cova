@@ -23,7 +23,7 @@
 
 ## Cova のコード例
 
-`Counter` の宣言と実装は 1 つのファイルにまとまっています。`#private_scope` 内の `<algorithm>` と `STEP` は実装ファイルにだけ出力されます。
+`STEP` は `advance()` の宣言と実装の範囲内でのみ有効です。`#Update(order = 10)` は独自のプロセッサーに順序を伝えるメタデータで、それ自体は呼び出しを予約しません。
 
 <!-- counter -->
 
@@ -32,16 +32,18 @@
 ~~~cpp
 #private_scope {
     #include("algorithm")
-    constexpr int STEP = 2;
 }
 
 namespace demo {
     class Counter {
         int value = 0;
     public:
-        int advance(int cap) {
-            value = (std::min)(cap, value + STEP);
-            return value;
+        #define(STEP, 2) {
+            #Update(order = 10)
+            int advance(int cap) {
+                value = (std::min)(cap, value + STEP);
+                return value;
+            }
         }
     };
 }
