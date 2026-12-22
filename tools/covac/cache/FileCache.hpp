@@ -54,7 +54,7 @@ class FileCache {
     string build;
     std::set<fs::path> live;
     size_t hits = 0;
-    static constexpr std::string_view magic = "covac-cache-1\n";
+    static constexpr std::string_view magic = "covac-cache-2\n";
 
     bool load(Project &p, const fs::path &path, const string &key, const string &file,
               const string &source, size_t first) {

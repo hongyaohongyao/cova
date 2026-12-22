@@ -27,12 +27,10 @@ struct MacroProcessor final : Processor<MacroProcessor> {
                 for (auto arg : args) validate(ctx, arg, {});
                 continue;
             }
-            auto subject = tag.subject();
-            if ((name == "define" && (!subject || (subject.type() != "annotation_block" &&
-                    subject.type() != "class_specifier" && subject.type() != "struct_specifier"))) ||
+            if ((name == "define" && !tag.subject()) ||
                 (name == "undef" && tag.parent().type() == "annotation_block") || args.empty() ||
                 args.size() > (name == "define" ? 2u : 1u))
-                ctx.error(tag, "expected #define(NAME[, value]) {...} or #undef(NAME)");
+                ctx.error(tag, "expected #define(NAME[, value]) before a subject or block, or #undef(NAME)");
             const auto head = args.front();
             const bool function = head.type() == "call_expression";
             const auto id = function ? head.field("function") : head;

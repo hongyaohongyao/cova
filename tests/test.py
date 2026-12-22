@@ -2151,6 +2151,99 @@ struct Verify : cova::Processor<Verify> {
             self.assertLess(text.index("#undef API"), text.index("#define API 2"))
         self.build_run()
 
+    def test_define_binds_declarations_and_split_definitions(self):
+        self.put("Direct.cova", """
+            #define(FWD)
+            struct Later;
+            #define(INIT, 2)
+            int score = INIT;
+            #define(BASE, 3)
+            constexpr int base = BASE;
+            #define(CODE, 4)
+            enum class Flag { Ready = CODE };
+            #define(LEN, 5)
+            using Buffer = int[LEN];
+            #define(WIDTH, 6)
+            typedef int Row[WIDTH];
+            #define(DELTA, 7)
+            template<class T> T add(T x) { return x + DELTA; }
+            #define(INITIAL, 8)
+            template<class T> struct Box { T x = INITIAL; };
+            #define(DEFAULT_ARG, 9)
+            int declared(int x = DEFAULT_ARG);
+            #define(TWICE(v), ((v) * 2))
+            int twice(int x) { return TWICE(x); }
+            class Item {
+            public:
+                #define(SEED, 10)
+                int n = SEED;
+                #define(OFFSET, 11)
+                Item() { n += OFFSET; }
+                #define(ARG, 12)
+                int method(int x = ARG);
+                #define(FACTOR, 2)
+                #define(STEP, 3)
+                int get(int x = STEP) const { return n + x * FACTOR; }
+                #define(BOUND, 13)
+                static constexpr int bound = BOUND;
+            };
+        """)
+        self.put("main.cpp", """
+            #include <Direct.hpp>
+            #if defined(STEP) || defined(FACTOR) || defined(INIT) || defined(FWD) || defined(ARG)
+            #error macro escaped its target
+            #endif
+            int declared(int x) { return x; }
+            int Item::method(int x) { return x; }
+            int main() {
+                static_assert(sizeof(Buffer) == 5*sizeof(int) && sizeof(Row) == 6*sizeof(int));
+                Item obj;
+                return score != 2 || base != 3 || int(Flag::Ready) != 4 ||
+                       add(1) != 8 || Box<int>{}.x != 8 || declared() != 9 ||
+                       twice(7) != 14 || obj.method() != 12 || obj.get() != 27 || Item::bound != 13;
+            }
+        """)
+        self.generate()
+        fwd = (self.out / "include/Direct.fwd.hpp").read_text()
+        self.assertRegex(fwd, r"#define FWD\s+struct Later;\s+#undef FWD")
+        for path in ("include/detail/Item.hpp", "src/Direct.cpp"):
+            text = (self.out / path).read_text()
+            self.assertRegex(text, r"(?s)#define FACTOR 2\s+#define STEP 3.*?get\(.*?#undef STEP\s+#undef FACTOR")
+        self.build_run()
+
+    def test_define_retained_source_and_cached_binding(self):
+        self.put("Local.cova", """
+            #private_scope {
+                #define(VALUE, 14)
+                constexpr int saved = VALUE;
+            }
+            #define(START, 15)
+            static int initial = START;
+            #define(PLUS, 16)
+            static int helper() { return PLUS; }
+            #define(STEP, 2)
+            #Update(order = 10)
+            int advance() {
+                #define(LEFT, 3)
+                #define(RIGHT, 4)
+                int n = LEFT + RIGHT;
+                int LEFT = 1;
+                return n + LEFT + STEP + saved + initial + helper();
+            }
+        """)
+        self.put("main.cpp", "#include <Local.hpp>\nint main(){return advance()!=55;}")
+        self.generate("--allow-annotations")
+        impl = self.out / "src/Local.cpp"
+        first = impl.read_text()
+        self.assertIn("1 hit, 0 miss", self.generate("--allow-annotations"))
+        self.assertEqual(first, impl.read_text())
+        for name in ("VALUE", "START", "PLUS", "STEP", "LEFT", "RIGHT"):
+            # A static function has a local declaration and a separate definition.
+            expected = 2 if name == "PLUS" else 1
+            self.assertEqual(first.count("#define " + name), expected)
+            self.assertEqual(first.count("#undef " + name), expected)
+        self.build_run()
+
     def test_object_macro_rejection(self):
         for bad in ("#define() {}", "#define(F(x,x), x) {}", "#define(F(x), resolve(#y)) {}", "#define(F(42), x) {}", "#define(F(x)) {}", "#undef(F(x))", "void f(){g(#x);}", "#define(X, 1+1) {}", "#define(X, 1, 2) {}",
                     "#undef(X, 1)", "#undef(123)", "#define(X)", "#undef(X) {}"):

@@ -13,7 +13,7 @@ struct BindingData {
     std::map<size_t, Subject::Wrap> wraps;
     SourceDocument& document;
     string file;
-    struct Tag { uint32_t begin, end, target; string location; };
+    struct Tag { uint32_t begin, end, target, target_end; string location; };
     struct Block { uint32_t begin, open, close; string location; };
     vector<Tag> annotations;
     vector<Block> blocks;

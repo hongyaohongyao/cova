@@ -16,6 +16,11 @@ string forward(const Decl &d) {
     return namespace_block(d.ns, spelling(d.kind) + " " + d.name + ";");
 }
 
+// These paths emit individual declarations outside the main projection trees.
+string wrapped(const Decl &d, string text) {
+    return snippets(d.wrap.before) + text + snippets(d.wrap.after);
+}
+
 struct Emitter {
     const Project &p;
     const DependencyPlan &layout;
@@ -78,7 +83,7 @@ struct Emitter {
             const auto &d = p.decls[i];
             if (d.kind == Kind::Nested) {
 
-                local += namespace_block(d.ns, line_directive(d) + function_text(d, true));
+                local += wrapped(d, namespace_block(d.ns, line_directive(d) + function_text(d, true)));
             }
         }
         if (!ordered)
@@ -86,7 +91,7 @@ struct Emitter {
                 const auto &d = p.decls[i];
 
                 implementation = true;
-                bodies += namespace_block(d.ns, line_directive(d) + function_text(d, true)) + "\n";
+                bodies += wrapped(d, namespace_block(d.ns, line_directive(d) + function_text(d, true)) + "\n");
             }
         ProjectedSubject declarations, definitions;
         for (auto i : indices) {
@@ -98,7 +103,7 @@ struct Emitter {
             }
             if (d.kind == Kind::Nested) continue;
             if (d.kind == Kind::Forward && !ordered) {
-                fwd += namespace_block(d.ns, header_text(d));
+                fwd += wrapped(d, namespace_block(d.ns, header_text(d)));
                 continue;
             }
             if (d.kind == Kind::Directive) {
@@ -117,7 +122,7 @@ struct Emitter {
                     outputs["include/" + detail(d)] = guard + include(unit.rel + ".fwd.hpp") +
                         deps(n, u, true) + imports(u) + "\n" + detailTree.contents();
                 } else if (d.kind == Kind::Local) {
-                    if (d.has_header()) local += namespace_block(d.ns, header_text(d));
+                    if (d.has_header()) local += wrapped(d, namespace_block(d.ns, header_text(d)));
                 } else {
                     header += namespace_block(d.ns, declaration_text(d, function_text(d, false)));
                 }

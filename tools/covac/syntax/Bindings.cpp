@@ -123,7 +123,8 @@ void expand(SourceContext &c, cova::detail::SyntaxTree *snapshot) {
         auto tag = c.tags[i];
         auto n = target(tag);
         c.annotations.push_back({ts_node_start_byte(tag), ts_node_end_byte(tag),
-                                 ts_node_is_null(n) ? UINT32_MAX : ts_node_start_byte(n), c.syntax.where(tag)});
+                                 ts_node_is_null(n) ? UINT32_MAX : ts_node_start_byte(n),
+                                 ts_node_is_null(n) ? 0u : ts_node_end_byte(n), c.syntax.where(tag)});
         auto found = ts_node_is_null(n) ? subjects.end() : subjects.find(ts_node_start_byte(n));
         if (found != subjects.end())
             tree.nodes.at(tree.tags.at(i) - 1).target = projection.subjects.at(found->first);

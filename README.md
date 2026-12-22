@@ -38,12 +38,11 @@ namespace demo {
     class Counter {
         int value = 0;
     public:
-        #define(STEP, 2) {
-            #Update(order = 10)
-            int advance(int cap) {
-                value = (std::min)(cap, value + STEP);
-                return value;
-            }
+        #define(STEP, 2)
+        #Update(order = 10)
+        int advance(int cap) {
+            value = (std::min)(cap, value + STEP);
+            return value;
         }
     };
 }

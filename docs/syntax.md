@@ -92,7 +92,17 @@ struct Data { std::uint32_t id; };
 
 `#private_scope` is built in and does not require annotation execution.
 
-### Scoped macros · 块级对象宏与函数宏
+### Scoped macros · 作用于单个目标或代码块的宏
+
+Without braces, `#define` binds to the next annotation subject. Stacked annotations share that subject. A block groups multiple declarations or statements.
+
+单个声明或定义可省略外层花括号。连续注解绑定到同一目标，多条声明或语句共用宏时保留显式块。
+
+```cpp
+#define(STEP, 2)
+#Update(order = 10)
+int advance(int value) { return value + STEP; }
+```
 
 ```cpp
 #define(API_VERSION, 2) {
@@ -112,7 +122,7 @@ struct Data { std::uint32_t id; };
 }
 ```
 
-`#define(NAME) { ... }` 定义无值宏。`#define(NAME, value) { ... }` 接受单个标识符、数值、字符、普通字符串或布尔字面量。也可使用两个连续的类型或修饰标记，例如 `#define(FT_CALLBACK_VOID, void CALLBACK) { ... }`。对象宏不接受复合表达式。所有定义都需要一个作用块。
+`#define(NAME) { ... }` 定义无值宏。`#define(NAME, value) { ... }` 接受单个标识符、数值、字符、普通字符串或布尔字面量。也可使用两个连续的类型或修饰标记，例如 `#define(FT_CALLBACK_VOID, void CALLBACK) { ... }`。对象宏不接受复合表达式。
 
 ```cpp
 #define(BOX3D_FUNCTION(name), resolve(#name)) {
@@ -125,11 +135,11 @@ struct Data { std::uint32_t id; };
 
 函数宏的形参必须是互不重复的标识符，替换内容为单行表达式。可以直接写 `#name` 或将其作为函数实参。covac 核对形参后生成 `#define BOX3D_FUNCTION(name) resolve(#name)`，由 C++ 预处理器将示例调用展开为 `resolve("b3World_Step")`。不支持可变参数和 `##` 拼接。
 
-Processor 在块前生成 `#define`，块后生成对应的 `#undef`。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留宏边界。私有块只写入实现文件。退出时不恢复同名宏的旧值，外部可能已定义时请用 `#ifndef` 保护。单独的 `#undef(NAME)` 用于清理外部头引入的宏。
+Processor 在目标前生成 `#define`，目标后生成对应的 `#undef`。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留宏边界。私有块只写入实现文件。退出时不恢复同名宏的旧值，外部可能已定义时请用 `#ifndef` 保护。单独的 `#undef(NAME)` 用于清理外部头引入的宏。
 
 ### 主体包裹与拆分
 
-块、类和结构体都能作为包裹目标。相邻的多层注解按源码顺序进入，按相反顺序退出。
+`#define` 使用统一的注解目标绑定，可包裹显式块、类型声明、类型别名、模板、变量、字段、函数和方法。普通表达式或 `return` 语句需要显式块。相邻的多层注解按源码顺序进入，按相反顺序退出。
 
 ```cpp
 #if(defined(_WIN32))

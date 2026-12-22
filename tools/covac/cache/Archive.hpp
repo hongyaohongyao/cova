@@ -104,7 +104,7 @@ class Archive {
                d.wrap.joins_next, d.declaration, d.synthetic_forward, d.anchor, d.raw_section,
                d.file, d.source_begin, d.source_end, d.line, d.uses, d.attrs, d.bases, d.body_offset, d.members);
     }
-    void value(cst::BindingData::Tag &t) { fields(t.begin, t.end, t.target, t.location); }
+    void value(cst::BindingData::Tag &t) { fields(t.begin, t.end, t.target, t.target_end, t.location); }
     void value(cst::BindingData::Block &b) { fields(b.begin, b.open, b.close, b.location); }
     void value(SourceDocument::Edit &e) { fields(e.begin, e.end, e.replacement); }
 

@@ -10,7 +10,10 @@ struct SourceDocument {
     string source;
     vector<Edit> edits;
     void order(const string& file) {
-        std::sort(edits.begin(), edits.end(), [](auto& a, auto& b) { return a.begin < b.begin; });
+        // Keep stacked insertions in binding order, before a replacement at the same byte.
+        std::stable_sort(edits.begin(), edits.end(), [](auto& a, auto& b) {
+            return a.begin == b.begin ? a.end < b.end : a.begin < b.begin;
+        });
         for (size_t i=1; i<edits.size(); ++i)
             if (edits[i].begin < edits[i-1].end)
                 throw std::runtime_error(file + ": overlapping processor edits");

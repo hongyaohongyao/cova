@@ -44,7 +44,8 @@ void bind_subject(Decl &d, BindingData &c, Unit &unit, bool member) {
             block->wrap = it->second;
     }
     if (auto it = c.wraps.find(d.anchor); it != c.wraps.end()) {
-        d.wrap = it->second;
+        d.wrap = std::move(it->second);
+        c.wraps.erase(it);
         unit.ordered |= d.wrap.joins_next || c.ordered_snapshot;
     }
     if (d.kind == Kind::PendingDirective) {
@@ -72,6 +73,21 @@ void bind_unit(Project &p, size_t u, BindingData &c, size_t first) {
     auto &unit = p.units[u];
     for (size_t i = first; i < p.decls.size() && p.decls[i].unit == u; ++i)
         bind_subject(p.decls[i], c, unit, false);
+    // Bodies, templates and private sections retain their original source slices.
+    // Only materialize wraps that were not consumed by a projected declaration
+    // or by the explicit block delimiters in bind_wraps.
+    for (const auto &block : c.blocks) c.wraps.erase(block.begin);
+    const auto previous = c.document.edits.size();
+    for (const auto &tag : c.annotations) {
+        if (c.wraps.empty()) break;
+        auto wrap = c.wraps.extract(tag.target);
+        if (!wrap) continue;
+        for (const auto &line : wrap.mapped().before)
+            if (!line.empty()) c.replace(tag.target, tag.target, "\n" + line + "\n");
+        for (const auto &line : wrap.mapped().after)
+            if (!line.empty()) c.replace(tag.target_end, tag.target_end, "\n" + line + "\n");
+    }
+    if (previous != c.document.edits.size()) c.document.order(c.file);
     std::stable_sort(unit.includes.begin(), unit.includes.end(), [](const auto &a, const auto &b) {
         return a.range.begin < b.range.begin;
     });
