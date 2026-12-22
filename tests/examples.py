@@ -44,12 +44,11 @@ def gallery(project, out, update):
         files.extend(out / f"include/detail/demo/{item}.hpp" for item in extra.get(name, []))
         if name == "Counter":
             start, end = "<!-- counter -->", "<!-- /counter -->"
-            parts = [source, out / "include/detail/demo/Counter.hpp", out / "src/Counter.cpp"]
+            sample = f"\n**{source.name}**\n\n~~~cpp\n{snapshot(source, project).rstrip()}\n~~~\n"
             for readme in ROOT.glob("README*.md"):
                 text = readme.read_text(encoding="utf8")
                 before, rest = text.split(start)
                 _, after = rest.split(end)
-                sample = "".join(f"\n**{p.name}**\n\n~~~cpp\n{snapshot(p, project).rstrip()}\n~~~\n" for p in parts)
                 check(readme, before + start + "\n" + sample + "\n" + end + after, update)
         for f in files:
             label = f.relative_to(project if f == source else out).as_posix()
