@@ -2,9 +2,9 @@
 
 # Cova
 
-**C++ evolved, not replaced.**
+**Code Organization and Versatile Architecture**
 
-*A lightweight C++-to-C++ front end for simpler code organization and compile-time code generation.*
+Cova is a companion language for C++. Organize each translation unit in one file, extend the build with annotations, and compile the generated C++ with your existing toolchain.
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
@@ -14,17 +14,25 @@
 
 > [!IMPORTANT]
 > **Experimental prototype — v2.0.0-dev.** Cova is not a complete C++ parser or a replacement for Clang, GCC, or MSVC. Features and APIs are evolving. Linux/GCC has received the most testing; Windows and real cross-platform builds need further validation.
-
 ## Why Cova?
 
-Cova keeps the C++ language, object model, libraries, and native compiler. It focuses on work that a build tool can automate: collecting declarations across `.cova` files, generating public headers and forward declarations, and running user-defined processors **during the build**. Generated C++ is compiled alongside handwritten C++—no mandatory Cova runtime is linked into the application.
+### One source file per translation unit
 
-- **C++ syntax where it matters.** Ordinary classes, structs, functions, access specifiers, inheritance, and C++ library calls retain familiar syntax. Only `#` annotations are a language extension.
-- **Generated headers, not handwritten boilerplate.** Cova creates `.hpp`, `.fwd.hpp`, and `.cpp` files and handles common legal circular dependencies.
-- **Dictionary annotations.** `#Update(order = 10)` records metadata without declaring a custom annotation type.
-- **User-defined processors.** In `src/annotation/`, implement `cova::Processor<T>` to inspect declarations and emit members, new source units, or carefully placed C++ fragments.
-- **Native interoperability.** Handwritten C++ includes generated headers such as `<game/Player.hpp>`. Both languages compile and link together.
-- **Git-submodule friendly.** Embed the Cova repository using `add_subdirectory()`. Your build first builds the host-side `covac`, then transpiles `.cova`, then compiles the application.
+Keep declarations and implementations together in `Player.cova`. Change a method signature once. `covac` tracks type references across files, generates the headers and implementation files, and breaks dependency cycles wherever a forward declaration is enough.
+
+### Safer macros with explicit boundaries
+
+Need a macro for just one header? Put the include inside `#define(NAME) { ... }`. `covac` defines the macro before the block and emits `#undef NAME` afterward, so a forgotten cleanup cannot affect later code. When declarations and definitions split across files, each file retains its own macro boundaries.
+
+### Custom code generation
+
+Tag methods with `#Update(order = 10)` and write a C++ processor that reads the order at build time and generates a dispatch table for the application to use at runtime. Processors can also replace an annotation in place, wrap a declaration, or generate members and source files.
+
+**Design goal.** A future version could generate and replace annotated implementations while the application runs. Today, processors run only at build time.
+
+### Native C++ interoperability in both directions
+
+Use `#include("Physics.hpp")` in Cova to access an existing C++ API. In native C++, use `#include <game/Player.hpp>` to access the public API exported by `game/Player.cova`. Both compile and link in the same project without a separate Cova runtime.
 
 ## One class, two outputs
 
