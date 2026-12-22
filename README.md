@@ -21,7 +21,7 @@
 - **Custom code generation.** User-defined C++ processors generate members, functions, or entire source files from annotations at build time.
 - **Native C++ interoperability.** Cova and C++ can include each other’s public headers and build together without a separate runtime.
 
-## What does Cova look like?
+## Cova by Example
 
 `Counter` keeps its declaration and implementation in one file. `#private_scope` keeps `<algorithm>` and `STEP` out of the public header.
 
