@@ -56,10 +56,12 @@ class Counter;
 namespace demo {
 class Counter {
     int value = 0;
+#pragma push_macro("STEP")
+#undef STEP
 #define STEP 2
 public:
     int advance(int cap);
-#undef STEP
+#pragma pop_macro("STEP")
 };
 }
 ~~~
@@ -72,6 +74,8 @@ public:
 #include <algorithm>
 
 
+#pragma push_macro("STEP")
+#undef STEP
 #define STEP 2
 #line 10 "src/cova/Counter.cova"
 auto demo::Counter::advance(int cap) -> int {
@@ -79,7 +83,7 @@ auto demo::Counter::advance(int cap) -> int {
             return value;
         }
 
-#undef STEP
+#pragma pop_macro("STEP")
 ~~~
 
 ## Math

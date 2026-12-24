@@ -57,9 +57,11 @@ struct MacroProcessor final : Processor<MacroProcessor> {
             }
             if (code.find_first_of("\r\n") != std::string::npos)
                 ctx.error(tag, "expected a single line macro");
-            if (name == "define")
-                ctx.wrap(tag, code, "#undef " + id.text());
-            else
+            if (name == "define") {
+                const auto macro = "(\"" + id.text() + "\")";
+                ctx.wrap(tag, "#pragma push_macro" + macro + "\n#undef " + id.text() + "\n" + code,
+                         "#pragma pop_macro" + macro);
+            } else
                 ctx.directive(tag, "\n" + code + "\n");
         }
     }

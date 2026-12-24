@@ -156,7 +156,9 @@ int advance(int value) { return value + STEP; }
 
 函数宏的形参必须是互不重复的标识符，替换内容为单行表达式。可以直接写 `#name` 或将其作为函数实参。covac 核对形参后生成 `#define BOX3D_FUNCTION(name) resolve(#name)`，由 C++ 预处理器将示例调用展开为 `resolve("b3World_Step")`。不支持可变参数和 `##` 拼接。
 
-Processor 在目标前生成 `#define`，目标后生成对应的 `#undef`。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留宏边界。私有块只写入实现文件。退出时不恢复同名宏的旧值，外部可能已定义时请用 `#ifndef` 保护。单独的 `#undef(NAME)` 用于清理外部头引入的宏。
+Before the subject, covac emits `#pragma push_macro("NAME")`, `#undef NAME`, and the new definition. After the subject, it emits `#pragma pop_macro("NAME")`, restoring the previous definition or undefined state. These pragmas are supported by GCC, Clang and MSVC but are not ISO C++ directives. Standalone `#undef(NAME)` still removes the active definition without saving it.
+
+Processor 在目标前生成 `#pragma push_macro("NAME")`、`#undef NAME` 和新的 `#define`，目标后生成 `#pragma pop_macro("NAME")`，恢复进入前的宏定义或未定义状态。该机制支持嵌套同名宏，使用 GCC、Clang 和 MSVC 支持的非 ISO C++ pragma。花括号界定生成范围，不产生 C++ 作用域。拆分方法时，头文件声明和实现文件定义各自保留成对的宏边界。私有块只写入实现文件。单独的 `#undef(NAME)` 仍用于主动清除当前宏定义，不保存宏状态。
 
 ### 主体包裹与拆分
 

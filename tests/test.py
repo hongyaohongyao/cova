@@ -2166,7 +2166,7 @@ struct Verify : cova::Processor<Verify> {
         impl = (self.out / "src/Modes.cpp").read_text()
         self.assertNotIn("offset", header)
         self.assertNotIn("speed", header)
-        self.assertRegex(impl, r"#if MODE == 1\s+#elif MODE == 2\s+#define SCALE 2")
+        self.assertRegex(impl, r'#if MODE == 1\s+#elif MODE == 2\s+#pragma push_macro\("SCALE"\)\s+#undef SCALE\s+#define SCALE 2')
         for mode in (0, 1, 2):
             for fast in (False, True):
                 with self.subTest(mode=mode, fast=fast):
@@ -2296,8 +2296,71 @@ struct Verify : cova::Processor<Verify> {
         self.assertNotIn("LABEL", (self.out / "include/Cfg.hpp").read_text())
         for path in ("include/Cfg.hpp", "src/Cfg.cpp"):
             text = (self.out / path).read_text()
-            self.assertEqual(text.count("#undef API"), 2)
-            self.assertLess(text.index("#undef API"), text.index("#define API 2"))
+            self.assertEqual(text.count('#pragma push_macro("API")'), 2)
+            self.assertEqual(text.count('#pragma pop_macro("API")'), 2)
+            self.assertLess(text.index('#pragma pop_macro("API")'), text.index("#define API 2"))
+        self.build_run()
+
+    def test_scoped_macros_restore_previous_definitions(self):
+        self.put("External.hpp", '''
+            #pragma once
+            #define VALUE 10
+            #define CALL(x) ((x) + 100)
+            #define ERASE 7
+        ''')
+        self.put("Restore.cova", '''
+            #include("External.hpp")
+            #define(VALUE, 2) {
+                int before(int v = VALUE) { return v + VALUE; }
+                #define(VALUE, 3) {
+                    int nested(int v = VALUE) { return v + VALUE; }
+                }
+                int after(int v = VALUE) { return v + VALUE; }
+            }
+            int original(int v = VALUE) { return v + VALUE; }
+            #define(CALL, 4)
+            int object_macro() { return CALL; }
+            #define(CALL(x), ((x) + 5))
+            int function_macro() { return CALL(1); }
+            int restored_function() { return CALL(1); }
+            #define(FRESH, 9) {
+                int fresh() { return FRESH; }
+                #define(FRESH, 8)
+                int fresh_nested() { return FRESH; }
+                int fresh_restored() { return FRESH; }
+            }
+            #ifdef(FRESH)
+            int leaked() { return 1; }
+            #else
+            int leaked() { return 0; }
+            #define(ERASE, 4)
+            int temporary_erase() { return ERASE; }
+            #undef(ERASE)
+            #ifdef(ERASE)
+            int explicitly_undefined() { return 0; }
+            #else
+            int explicitly_undefined() { return 1; }
+        ''')
+        self.put("main.cpp", '''
+            #include <Restore.hpp>
+            #if VALUE != 10 || CALL(1) != 101 || defined(FRESH) || defined(ERASE)
+            #error scoped macro restoration failed
+            #endif
+            int main() {
+                return before() != 4 || nested() != 6 || after() != 4 ||
+                       original() != 20 || object_macro() != 4 ||
+                       function_macro() != 6 || restored_function() != 101 ||
+                       fresh() != 9 || fresh_nested() != 8 ||
+                       fresh_restored() != 9 || leaked() != 0 ||
+                       temporary_erase() != 4 || explicitly_undefined() != 1;
+            }
+        ''')
+        self.generate()
+        for path in ("include/Restore.hpp", "src/Restore.cpp"):
+            text = (self.out / path).read_text()
+            for macro, count in (("VALUE", 2), ("CALL", 2), ("FRESH", 2), ("ERASE", 1)):
+                self.assertEqual(text.count(f'#pragma push_macro("{macro}")'), count)
+                self.assertEqual(text.count(f'#pragma pop_macro("{macro}")'), count)
         self.build_run()
 
     def test_define_binds_declarations_and_split_definitions(self):
@@ -2354,10 +2417,10 @@ struct Verify : cova::Processor<Verify> {
         """)
         self.generate()
         fwd = (self.out / "include/Direct.fwd.hpp").read_text()
-        self.assertRegex(fwd, r"#define FWD\s+struct Later;\s+#undef FWD")
+        self.assertRegex(fwd, r'#pragma push_macro\("FWD"\)\s+#undef FWD\s+#define FWD\s+struct Later;\s+#pragma pop_macro\("FWD"\)')
         for path in ("include/detail/Item.hpp", "src/Direct.cpp"):
             text = (self.out / path).read_text()
-            self.assertRegex(text, r"(?s)#define FACTOR 2\s+#define STEP 3.*?get\(.*?#undef STEP\s+#undef FACTOR")
+            self.assertRegex(text, r'(?s)#define FACTOR 2\s+#pragma push_macro\("STEP"\)\s+#undef STEP\s+#define STEP 3.*?get\(.*?#pragma pop_macro\("STEP"\)\s+#pragma pop_macro\("FACTOR"\)')
         self.build_run()
 
     def test_define_retained_source_and_cached_binding(self):
@@ -2390,7 +2453,8 @@ struct Verify : cova::Processor<Verify> {
             # A static function has a local declaration and a separate definition.
             expected = 2 if name == "PLUS" else 1
             self.assertEqual(first.count("#define " + name), expected)
-            self.assertEqual(first.count("#undef " + name), expected)
+            self.assertEqual(first.count(f'#pragma push_macro("{name}")'), expected)
+            self.assertEqual(first.count(f'#pragma pop_macro("{name}")'), expected)
         self.build_run()
 
     def test_object_macro_rejection(self):
@@ -2448,7 +2512,8 @@ struct Verify : cova::Processor<Verify> {
         for f in ('include/Api.hpp','src/Api.cpp'):
             data=(self.out/f).read_text()
             self.assertIn('#define BOX3D_FUNCTION(name) resolve(#name)',data)
-            self.assertEqual(data.count('#undef BOX3D_FUNCTION'),2)
+            self.assertEqual(data.count('#pragma push_macro("BOX3D_FUNCTION")'), 2)
+            self.assertEqual(data.count('#pragma pop_macro("BOX3D_FUNCTION")'), 2)
         self.build_run()
 
     def test_object_macro_host(self):
@@ -2513,9 +2578,9 @@ int test() {
             text = (self.out / path).read_text()
             self.assertEqual(text.count("#define VERSION 2"), 1)
             self.assertLess(text.index("#if 1"), text.index("#define VERSION 2"))
-            self.assertLess(text.index("other("), text.index("#undef VERSION"))
-            self.assertLess(text.index("#undef VERSION"), text.index("#endif"))
-            self.assertLess(text.index("#undef INNER"), text.index("#undef OUTER"))
+            self.assertLess(text.index("other("), text.index('#pragma pop_macro("VERSION")'))
+            self.assertLess(text.index('#pragma pop_macro("VERSION")'), text.index("#endif"))
+            self.assertLess(text.index('#pragma pop_macro("INNER")'), text.index('#pragma pop_macro("OUTER")'))
         self.assertNotIn("HEADER_ONLY", text)
         self.build_run()
 
@@ -2666,7 +2731,7 @@ extern "C" EXPORTED_INT entry(int value) {
         self.assertNotIn("local_value", header)
         self.assertIn('#define EXPORTED_INT PROJECT_API int', source)
         self.assertIn('extern "C" EXPORTED_INT', source)
-        self.assertIn('#undef EXPORTED_INT', source)
+        self.assertIn('#pragma pop_macro("EXPORTED_INT")', source)
         self.build_run(standard=17)
 
     def test_unbalanced_conditionals(self):
